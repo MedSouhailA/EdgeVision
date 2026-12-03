@@ -16,11 +16,36 @@ A complete IoT surveillance system using ESP32-CAM with Edge Impulse FOMO (Faste
 - **Statistics**: Comprehensive analytics and label statistics
 - **Multi-user Support**: Session-based authentication system
 
+## 🏭 Industrial use case: smart sorting line
+
+EdgeVision supervises a **sorting / packaging conveyor**. The ESP32-CAM is mounted above the belt and runs the FOMO model **on the device** (edge AI, no image ever leaves the camera). Each product is recognised (`beer` bottle or `can`) and routed to a bin.
+
+| Feature | How it works |
+|---|---|
+| **Counting per item** | The camera analyses ~5 frames/s and counts a product once when it enters the field of view (confirmed on 2 frames, released after 3 empty frames). |
+| **Automatic sorting** | `beer → Bin A (glass)`, `can → Bin B (aluminium)`. Configurable with `SORT_MAP`. |
+| **Quality gate** | If the model's confidence is below `CONFIDENCE_MIN` (70 %) or the product is unknown, it goes to **Reject - manual check**. |
+| **Production KPIs** | Items sorted per shift, throughput (items/min), performance vs target (`TARGET_PER_HOUR`), reject rate, average AI confidence and inference time. |
+| **Line control** | Start / stop the line and open a new shift from the dashboard; state is stored in MongoDB. |
+| **Alarms** | ESP32 offline (MQTT heartbeat + Last Will), camera missing, line idle for more than `IDLE_ALARM_MIN` minutes, reject rate above `REJECT_RATE_MAX`. Alarms can be acknowledged, and every event is logged. |
+| **Traceability** | Every item is stored with time, shift, label, confidence, bin and reject reason. CSV export opens directly in Excel. |
+| **Security** | HTTPS, JWT authentication, MQTT over TLS, validation of every MQTT message, duplicate protection (`msgId`). |
+
+### Running without the camera
+
+`npm run simulate` publishes the same MQTT messages as the ESP32-CAM, so the full pipeline can be demonstrated:
+
+```
+SIM_RATE=20        # items per minute
+SIM_REJECT=0.1     # share of low-confidence items
+SIM_NO_CAMERA=1    # simulate an ESP32 without its camera (triggers the alarm)
+```
+
 ## 🏗️ System Architecture
 
 ESP32-CAM (Edge Impulse FOMO)
 ↓
-MQTT Broker (HiveMQ Cloud)
+MQTT Broker (HiveMQ public broker, TLS)
 ↓
 Node.js Server (Express + MongoDB)
 ↓
@@ -56,7 +81,7 @@ Web Dashboard (HTML/CSS/JS)
 
 ### Accounts Needed:
 - MongoDB Atlas account (free tier available)
-- HiveMQ Cloud account (free tier available)
+- No MQTT account needed (public HiveMQ broker)
 
 ## 📊 Dashboard Features
 

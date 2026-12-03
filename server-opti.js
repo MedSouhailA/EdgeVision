@@ -11,12 +11,14 @@ const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
+const industry = require('./industry');
 
 // Configuration
 require('dotenv').config({ path: require('fs').existsSync(require('path').join(__dirname, '.env')) ? require('path').join(__dirname, '.env') : require('path').join(__dirname, '.ENV') });
 const PORT = process.env.PORT || 3000;
 const MQTT_BROKER = process.env.MQTT_BROKER || 'mqtts://broker.hivemq.com:8883';
 const MQTT_TOPIC_DETECTION = process.env.MQTT_TOPIC_DETECTION || 'edgevision-msa/esp32cam/detection';
+const MQTT_TOPIC_STATUS = process.env.MQTT_TOPIC_STATUS || 'edgevision-msa/esp32cam/status';
 const MONGODB_URI = process.env.MONGODB_URI;
 const DB_NAME = process.env.MONGODB_DB_NAME;
 const JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
@@ -136,6 +138,7 @@ async function connectMongoDB() {
         
         // Initialiser la base de données
         await initializeDatabase();
+        await industry.init(db, broadcastToClients);
         
         serverStats.dbConnected = true;
         console.log('✅ MongoDB connecté avec cache');
@@ -198,7 +201,7 @@ function connectMQTT() {
 
         mqttClient.on('connect', () => {
             console.log('✅ MQTT connecté');
-            mqttClient.subscribe(MQTT_TOPIC_DETECTION, (err) => {
+            mqttClient.subscribe([MQTT_TOPIC_DETECTION, MQTT_TOPIC_STATUS], (err) => {
                 if (err) {
                     console.error('❌ Erreur subscription MQTT:', err);
                 }
@@ -211,8 +214,13 @@ function connectMQTT() {
         });
 
         mqttClient.on('message', async (topic, message) => {
+            // Heartbeat / statut de l'ESP32-CAM
+            if (topic === MQTT_TOPIC_STATUS) {
+                industry.onStatusMessage(message.toString());
+                return;
+            }
             try {
-                const data = JSON.parse(message.toString());
+                const data = industry.sanitizeDetection(JSON.parse(message.toString()));
                 
                 // Normaliser le timestamp
                 data.timestamp = normalizeTimestamp(data.timestamp);
@@ -222,14 +230,23 @@ function connectMQTT() {
                     data.source = mqttClient.options.hostname;
                 }
                 
+                // Décision de tri (bac / rejet), poste, ligne
+                industry.enrichDetection(data);
+
                 // Insertion rapide dans MongoDB
                 if (db) {
-                    await db.collection('detections').insertOne(data);
+                    try {
+                        await db.collection('detections').insertOne(data);
+                    } catch (e) {
+                        if (e.code === 11000) return; // déjà enregistré par une autre instance du serveur
+                        throw e;
+                    }
                     
                     // Mettre à jour les statistiques
                     serverStats.detectionCount++;
                     serverStats.lastDetection = data.timestamp;
                 }
+                industry.afterDetection(data);
                 
                 // Broadcast en temps réel via WebSocket
                 broadcastToClients({
@@ -239,7 +256,7 @@ function connectMQTT() {
                 
                 // Log minimal pour performance
                 if (data.detected) {
-                    console.log(`🎯 ${data.label || 'Objet'} (${data.x},${data.y}) à ${data.timestamp.toLocaleTimeString()}`);
+                    console.log(`🎯 ${data.label || 'Objet'} ${Math.round((data.proba || 0) * 100)}% → ${data.bin}${data.counted ? '' : ' (ligne arrêtée, non compté)'}`);
                 } else {
                     console.log(`⭕ Aucun objet à ${data.timestamp.toLocaleTimeString()}`);
                 }
@@ -295,6 +312,8 @@ wss.on('connection', (ws, request) => {
     activeClients.add(ws);
     
     // Envoyer immédiatement le statut du serveur au nouveau client
+    ws.send(JSON.stringify({ type: 'device', device: industry.getDevice() }));
+    ws.send(JSON.stringify({ type: 'line', line: industry.getLine() }));
     ws.send(JSON.stringify({
         type: 'server_status',
         status: {
@@ -491,6 +510,7 @@ app.delete('/api/clear', authenticateToken, async (req, res) => {
         // Reset des statistiques
         serverStats.detectionCount = 0;
         serverStats.lastDetection = null;
+        industry.resetCounters();
         
         console.log(`🗑️ ${result.deletedCount} détections supprimées par ${req.user.username}`);
         
@@ -500,6 +520,9 @@ app.delete('/api/clear', authenticateToken, async (req, res) => {
         res.status(500).json({ error: error.message });
     }
 });
+
+// Routes industrielles : production, ligne, postes, alarmes, ESP32, export CSV
+industry.registerRoutes(app, authenticateToken);
 
 // Routes publiques pour les pages HTML
 app.get('/', (req, res) => {
@@ -523,7 +546,9 @@ app.get('/health', (req, res) => {
         mqtt: serverStats.mqttConnected ? 'connected' : 'disconnected',
         mongodb: serverStats.dbConnected,
         clients: activeClients.size,
-        version: '2.0',
+        version: '3.0',
+        device: industry.getDevice(),
+        line: industry.getLine(),
         uptime: uptime,
         detectionCount: serverStats.detectionCount,
         lastDetection: serverStats.lastDetection,
@@ -585,6 +610,9 @@ async function startServer() {
         setInterval(() => {
             broadcastServerStatus();
         }, 30000);
+
+        // Vérification des alarmes (ESP32 hors ligne, ligne à vide...)
+        setInterval(() => industry.checkAlarms(), 10000);
         
         // Gestion de l'arrêt gracieux
         process.on('SIGTERM', gracefulShutdown);

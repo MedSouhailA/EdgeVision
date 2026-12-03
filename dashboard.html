@@ -2,957 +2,789 @@
 <html lang="fr">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-    <title>ESP32-CAM Surveillance</title>
+    <title>EdgeVision - Supervision ligne de tri</title>
     <style>
         :root {
+            color-scheme: dark;
+            --bg: #111827;
+            --surface-1: #1c2433;
+            --surface-2: #242e40;
+            --border: #374151;
+            --text-primary: #f3f4f6;
+            --text-secondary: #9ca3af;
             --primary: #2563eb;
-            --success: #10b981;
-            --danger: #ef4444;
-            --warning: #f59e0b;
-            --dark: #1f2937;
-            --light: #f9fafb;
+            /* Séries (bacs) - ordre fixe, validé daltonisme sur fond sombre */
+            --series-1: #338ced;
+            --series-2: #e76624;
+            --series-3: #00a888;
+            --neutral: #8b95a5;
+            /* Statuts (réservés aux états, toujours avec icône + texte) */
+            --good: #0aac23;
+            --warning: #fbb315;
+            --serious: #f18a59;
+            --critical: #dc3c3d;
         }
-        
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-            -webkit-tap-highlight-color: transparent;
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-        }
-        
-        body {
-            background: #111827;
-            color: white;
-            min-height: 100vh;
-            overflow-x: hidden;
-            -webkit-font-smoothing: antialiased;
-            padding-bottom: env(safe-area-inset-bottom);
-        }
-        
-        .container {
-            max-width: 1400px;
-            margin: 0 auto;
-            padding: 10px;
-        }
-        
+
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+
+        body { background: var(--bg); color: var(--text-primary); min-height: 100vh; -webkit-font-smoothing: antialiased; }
+
+        .container { max-width: 1440px; margin: 0 auto; padding: 12px; }
+
+        /* ---------- En-tête ---------- */
         .header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            padding: 12px;
-            border-bottom: 1px solid #374151;
-            margin-bottom: 15px;
-            position: sticky;
-            top: 0;
-            background: #111827;
-            z-index: 100;
+            display: flex; justify-content: space-between; align-items: center;
+            padding: 10px 4px 14px; border-bottom: 1px solid var(--border); margin-bottom: 12px;
+            position: sticky; top: 0; background: var(--bg); z-index: 100;
         }
-        
-        .logo {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            font-size: 18px;
-            font-weight: bold;
-        }
-        
-        .user-menu {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-        }
-        
-        .user-info {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            font-size: 14px;
-        }
-        
+        .logo { display: flex; align-items: center; gap: 10px; }
+        .logo-icon { font-size: 26px; }
+        .logo-title { font-size: 18px; font-weight: 700; }
+        .logo-sub { font-size: 12px; color: var(--text-secondary); }
+        .user-menu { display: flex; align-items: center; gap: 10px; font-size: 14px; }
         .user-avatar {
-            width: 28px;
-            height: 28px;
-            border-radius: 50%;
-            background: var(--primary);
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-weight: bold;
-            font-size: 12px;
+            width: 30px; height: 30px; border-radius: 50%; background: var(--primary);
+            display: flex; align-items: center; justify-content: center; font-weight: bold; font-size: 13px;
         }
-        
-        .logout-btn {
-            padding: 6px 10px;
-            background: rgba(255,255,255,0.1);
-            border: none;
-            border-radius: 6px;
-            color: white;
-            cursor: pointer;
-            font-size: 13px;
-            transition: background 0.2s;
+        .icon-btn {
+            padding: 7px 10px; background: rgba(255,255,255,0.08); border: none; border-radius: 6px;
+            color: var(--text-primary); cursor: pointer; font-size: 13px;
         }
-        
-        .logout-btn:active {
-            background: rgba(255,255,255,0.2);
-        }
-        
-        .status-bar {
-            display: flex;
-            gap: 8px;
-            margin-bottom: 10px;
-            overflow-x: auto;
-            -webkit-overflow-scrolling: touch;
-            padding: 5px;
-        }
-        
-        .status-bar::-webkit-scrollbar {
-            display: none;
-        }
-        
+        .icon-btn:hover { background: rgba(255,255,255,0.15); }
+
+        /* ---------- Barre de statut ---------- */
+        .status-bar { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
         .status {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            font-size: 12px;
-            padding: 6px 10px;
-            border-radius: 20px;
-            background: rgba(255,255,255,0.1);
-            white-space: nowrap;
-            flex-shrink: 0;
+            display: flex; align-items: center; gap: 6px; font-size: 12px; padding: 6px 11px;
+            border-radius: 20px; background: rgba(255,255,255,0.07); white-space: nowrap;
         }
-        
-        .dot {
-            width: 8px;
-            height: 8px;
-            border-radius: 50%;
-            flex-shrink: 0;
+        .dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; background: var(--neutral); }
+        .dot.online { background: var(--good); animation: pulse 2s infinite; }
+        .dot.offline { background: var(--critical); }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
+
+        /* ---------- Bandeau d'alarme ---------- */
+        .alarm-banner {
+            display: none; align-items: center; gap: 10px; padding: 10px 14px; margin-bottom: 12px;
+            border-radius: 10px; background: rgba(220, 60, 61, 0.15); border: 1px solid var(--critical);
+            font-size: 14px;
         }
-        
-        .dot.online { 
-            background: var(--success); 
-            animation: pulse 2s infinite; 
+        .alarm-banner.show { display: flex; }
+        .alarm-banner.serious { background: rgba(241, 138, 89, 0.12); border-color: var(--serious); }
+        .alarm-banner.warning { background: rgba(251, 179, 21, 0.10); border-color: var(--warning); }
+        .alarm-banner strong { white-space: nowrap; }
+
+        /* ---------- Grille ---------- */
+        .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 12px; }
+        .card { background: var(--surface-1); border-radius: 12px; padding: 16px; min-width: 0; }
+        .card h2 { font-size: 14px; font-weight: 600; color: var(--text-primary); margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+        .card h2 .hint { font-size: 12px; color: var(--text-secondary); font-weight: 400; }
+        .span-3 { grid-column: span 3; } .span-4 { grid-column: span 4; } .span-5 { grid-column: span 5; }
+        .span-6 { grid-column: span 6; } .span-8 { grid-column: span 8; } .span-12 { grid-column: span 12; }
+
+        @media (max-width: 1100px) {
+            .span-3, .span-4, .span-5, .span-6, .span-8 { grid-column: span 12; }
         }
-        .dot.offline { 
-            background: var(--danger); 
+
+        /* ---------- Contrôle de ligne ---------- */
+        .line-state { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+        .badge {
+            display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 20px;
+            font-size: 12px; font-weight: 700; letter-spacing: 0.3px;
         }
-        
-        @keyframes pulse {
-            0%, 100% { opacity: 1; }
-            50% { opacity: 0.5; }
-        }
-        
-        .main-grid {
-            display: grid;
-            grid-template-columns: 1fr;
-            gap: 15px;
-        }
-        
-        .sidebar {
-            background: rgba(255,255,255,0.05);
-            border-radius: 12px;
-            padding: 15px;
-        }
-        
-        .stats-grid {
-            display: grid;
-            grid-template-columns: 1fr;
-            gap: 12px;
-            margin-bottom: 15px;
-        }
-        
-        .stat-card {
-            background: rgba(255,255,255,0.08);
-            border-radius: 10px;
-            padding: 15px;
-            transition: transform 0.2s;
-        }
-        
-        .stat-card:active {
-            transform: scale(0.98);
-        }
-        
-        .stat-value {
-            font-size: 28px;
-            font-weight: bold;
-            margin: 6px 0;
-        }
-        
-        .stat-label {
-            font-size: 12px;
-            color: #9ca3af;
-        }
-        
-        .actions {
-            display: grid;
-            grid-template-columns: 1fr;
-            gap: 10px;
-        }
-        
+        .badge.running { background: rgba(10, 172, 35, 0.15); color: #4ade80; border: 1px solid var(--good); }
+        .badge.stopped { background: rgba(251, 179, 21, 0.12); color: var(--warning); border: 1px solid var(--warning); }
+        .line-name { font-size: 18px; font-weight: 700; }
+        .line-meta { font-size: 13px; color: var(--text-secondary); margin-bottom: 14px; line-height: 1.6; }
+        .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
         .btn {
-            width: 100%;
-            padding: 12px;
-            border: none;
-            border-radius: 8px;
-            background: var(--primary);
-            color: white;
-            font-weight: 600;
-            font-size: 14px;
-            cursor: pointer;
-            transition: opacity 0.2s;
+            padding: 11px; border: none; border-radius: 8px; background: var(--primary); color: white;
+            font-weight: 600; font-size: 13px; cursor: pointer; transition: opacity 0.2s;
         }
-        
-        .btn:active { 
-            opacity: 0.7; 
+        .btn:hover { opacity: 0.88; }
+        .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+        .btn.start { background: #15803d; }
+        .btn.stop { background: #b45309; }
+        .btn.ghost { background: rgba(255,255,255,0.08); color: var(--text-primary); }
+        .btn.danger { background: rgba(220, 60, 61, 0.2); color: #fca5a5; }
+        .btn.small { padding: 5px 10px; font-size: 12px; }
+
+        /* ---------- KPI ---------- */
+        .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
+        @media (max-width: 700px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+        .kpi { background: var(--surface-1); border-radius: 12px; padding: 16px; }
+        .kpi-label { font-size: 12px; color: var(--text-secondary); }
+        .kpi-value { font-size: 30px; font-weight: 700; margin: 6px 0 4px; font-variant-numeric: tabular-nums; }
+        .kpi-value small { font-size: 14px; font-weight: 500; color: var(--text-secondary); }
+        .kpi-sub { font-size: 12px; color: var(--text-secondary); }
+        .kpi-sub .ok { color: #4ade80; } .kpi-sub .bad { color: var(--serious); }
+
+        /* ---------- Graphique ---------- */
+        .chart-wrap { position: relative; width: 100%; height: 220px; }
+        .chart-wrap svg { display: block; width: 100%; height: 100%; }
+        .tooltip {
+            position: absolute; pointer-events: none; background: #0b1120; border: 1px solid var(--border);
+            padding: 6px 10px; border-radius: 6px; font-size: 12px; white-space: nowrap; display: none;
+            transform: translate(-50%, -100%); z-index: 5;
         }
-        .btn.danger { 
-            background: var(--danger); 
+        details.table-view { margin-top: 10px; font-size: 12px; color: var(--text-secondary); }
+        details.table-view summary { cursor: pointer; }
+        details.table-view table { margin-top: 8px; border-collapse: collapse; width: 100%; max-width: 320px; }
+        details.table-view td, details.table-view th { padding: 3px 8px; border-bottom: 1px solid var(--border); text-align: left; }
+        details.table-view td:last-child, details.table-view th:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+
+        /* ---------- Bacs de tri ---------- */
+        .bin { margin-bottom: 14px; }
+        .bin-head { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; margin-bottom: 6px; gap: 8px; }
+        .bin-name { display: flex; align-items: center; gap: 8px; }
+        .swatch { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+        .bin-count { font-variant-numeric: tabular-nums; color: var(--text-secondary); white-space: nowrap; }
+        .bin-count b { color: var(--text-primary); }
+        .bin-track { height: 10px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+        .bin-fill { height: 100%; border-radius: 4px; transition: width 0.4s; }
+        .bin-fill.reject {
+            background-image: repeating-linear-gradient(45deg, var(--neutral) 0 4px, #6b7280 4px 8px);
         }
-        .btn.warning { 
-            background: var(--warning); 
-            color: #000; 
+        .sort-rule { font-size: 12px; color: var(--text-secondary); margin-top: 6px; line-height: 1.5; }
+
+        /* ---------- Alarmes ---------- */
+        .alarm {
+            display: flex; gap: 10px; align-items: flex-start; padding: 10px; border-radius: 8px;
+            background: var(--surface-2); border-left: 4px solid var(--neutral); margin-bottom: 8px; font-size: 13px;
         }
-        
-        .main-panel {
-            background: rgba(255,255,255,0.05);
-            border-radius: 12px;
-            padding: 15px;
-            max-height: 60vh;
-            overflow-y: auto;
-            -webkit-overflow-scrolling: touch;
+        .alarm.critical { border-left-color: var(--critical); }
+        .alarm.serious { border-left-color: var(--serious); }
+        .alarm.warning { border-left-color: var(--warning); }
+        .alarm-body { flex: 1; min-width: 0; }
+        .alarm-sev { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; color: var(--text-secondary); }
+        .alarm-msg { margin: 2px 0; }
+        .alarm-time { font-size: 11px; color: var(--text-secondary); }
+        .no-alarm { display: flex; align-items: center; gap: 8px; padding: 12px; border-radius: 8px; background: rgba(10,172,35,0.1); font-size: 13px; }
+        .journal { margin-top: 12px; max-height: 210px; overflow-y: auto; }
+        .journal-item { display: grid; grid-template-columns: 62px 18px 1fr; gap: 6px; font-size: 12px; padding: 5px 0; border-bottom: 1px solid var(--border); color: var(--text-secondary); }
+        .journal-item .msg { color: var(--text-primary); }
+        .journal-item .ended { color: var(--text-secondary); text-decoration: line-through; }
+        h3 { font-size: 12px; color: var(--text-secondary); font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; margin-top: 14px; }
+
+        /* ---------- Équipement ---------- */
+        .device-head { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
+        .device-icon { font-size: 28px; }
+        .device-name { font-weight: 700; }
+        .device-state { font-size: 12px; display: flex; align-items: center; gap: 6px; color: var(--text-secondary); }
+        .kv { display: grid; grid-template-columns: 1fr auto; gap: 7px 10px; font-size: 13px; }
+        .kv dt { color: var(--text-secondary); }
+        .kv dd { font-variant-numeric: tabular-nums; text-align: right; }
+
+        /* ---------- Flux produits ---------- */
+        .feed { max-height: 420px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+        .item {
+            display: grid; grid-template-columns: 1fr auto; gap: 2px 8px; padding: 9px 10px; border-radius: 8px;
+            background: var(--surface-2); font-size: 13px; animation: slideIn 0.3s ease; border-left: 4px solid var(--neutral);
         }
-        
-        .detections-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 15px;
-            position: sticky;
-            top: 0;
-            background: rgba(31, 41, 55, 0.95);
-            padding: 10px;
-            margin: -15px -15px 15px -15px;
-            backdrop-filter: blur(10px);
-        }
-        
-        .detections-header h2 {
-            font-size: 16px;
-        }
-        
-        .detections-list {
-            display: flex;
-            flex-direction: column;
-            gap: 10px;
-        }
-        
-        .detection-item {
-            background: rgba(255,255,255,0.08);
-            border-radius: 10px;
-            padding: 12px;
-            animation: slideIn 0.3s ease;
-            border-left: 4px solid var(--primary);
-        }
-        
-        .detection-item.new {
-            border-left-color: var(--success);
-            background: rgba(16, 185, 129, 0.1);
-        }
-        
-        @keyframes slideIn {
-            from { transform: translateX(-20px); opacity: 0; }
-            to { transform: translateX(0); opacity: 1; }
-        }
-        
-        .detection-header {
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            margin-bottom: 8px;
-        }
-        
-        .detection-label {
-            font-weight: bold;
-            font-size: 16px;
-        }
-        
-        .detection-time {
-            font-size: 11px;
-            color: #9ca3af;
-        }
-        
-        .detection-details {
-            display: grid;
-            grid-template-columns: repeat(2, 1fr);
-            gap: 8px;
-            font-size: 12px;
-            margin-top: 10px;
-        }
-        
-        .detail-item {
-            background: rgba(0,0,0,0.3);
-            padding: 8px;
-            border-radius: 6px;
-            text-align: center;
-        }
-        
-        .detail-label {
-            color: #9ca3af;
-            font-size: 10px;
-        }
-        
-        .detail-value {
-            font-weight: bold;
-            margin-top: 4px;
-        }
-        
-        .labels-grid {
-            display: grid;
-            grid-template-columns: 1fr;
-            gap: 8px;
-            margin-top: 15px;
-        }
-        
-        .label-item {
-            background: rgba(255,255,255,0.05);
-            border-radius: 8px;
-            padding: 10px;
-            display: flex;
-            justify-content: space-between;
-            align-items: center;
-            border-left: 4px solid var(--primary);
-        }
-        
-        .label-name {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            font-weight: 500;
-            font-size: 14px;
-        }
-        
-        .label-count {
-            background: rgba(255,255,255,0.1);
-            padding: 4px 10px;
-            border-radius: 20px;
-            font-size: 13px;
-            font-weight: bold;
-        }
-        
-        /* Optimisations iPhone */
-        @supports (-webkit-touch-callout: none) {
-            body {
-                padding-top: env(safe-area-inset-top);
-            }
-        }
-        
-        /* Mode paysage iPhone */
-        @media (orientation: landscape) and (max-height: 500px) {
-            .main-grid {
-                grid-template-columns: 300px 1fr;
-            }
-            
-            .header {
-                padding: 8px 12px;
-            }
-            
-            .logo {
-                font-size: 16px;
-            }
-            
-            .main-panel {
-                max-height: calc(100vh - 120px);
-            }
-        }
-        
-        /* Petits écrans */
-        @media (max-width: 375px) {
-            .container {
-                padding: 8px;
-            }
-            
-            .detection-details {
-                grid-template-columns: 1fr;
-            }
-            
-            .user-info span {
-                display: none;
-            }
-            
-            .stat-value {
-                font-size: 24px;
-            }
-        }
-        
-        /* Support du mode sombre iPhone */
-        @media (prefers-color-scheme: dark) {
-            :root {
-                color-scheme: dark;
-            }
-        }
-        
-        /* Loading indicator */
-        .loading {
-            display: inline-block;
-            width: 16px;
-            height: 16px;
-            border: 2px solid rgba(255,255,255,0.3);
-            border-radius: 50%;
-            border-top-color: white;
-            animation: spin 1s linear infinite;
-        }
-        
-        @keyframes spin {
-            to { transform: rotate(360deg); }
-        }
-        
-        /* Pull to refresh indicator */
-        .refresh-indicator {
-            position: fixed;
-            top: 60px;
-            left: 50%;
-            transform: translateX(-50%) scale(0);
-            background: rgba(255,255,255,0.1);
-            padding: 10px 20px;
-            border-radius: 20px;
-            backdrop-filter: blur(10px);
-            transition: transform 0.3s;
-            z-index: 1000;
-        }
-        
-        .refresh-indicator.show {
-            transform: translateX(-50%) scale(1);
-        }
+        @keyframes slideIn { from { transform: translateX(-12px); opacity: 0; } to { transform: none; opacity: 1; } }
+        .item-label { font-weight: 700; display: flex; align-items: center; gap: 6px; }
+        .item-time { font-size: 11px; color: var(--text-secondary); text-align: right; }
+        .item-bin { font-size: 12px; color: var(--text-secondary); }
+        .item-conf { font-size: 12px; text-align: right; font-variant-numeric: tabular-nums; }
+        .tag { font-size: 11px; padding: 1px 7px; border-radius: 10px; font-weight: 600; }
+        .tag.ok { background: rgba(10,172,35,0.15); color: #4ade80; }
+        .tag.rej { background: rgba(241,138,89,0.15); color: var(--serious); }
+        .tag.off { background: rgba(255,255,255,0.08); color: var(--text-secondary); }
+        .empty { text-align: center; padding: 24px; color: var(--text-secondary); font-size: 13px; }
+
+        .admin { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; font-size: 12px; color: var(--text-secondary); }
     </style>
 </head>
 <body>
-    <div class="refresh-indicator" id="refreshIndicator">
-        <div class="loading"></div>
-    </div>
-    
     <div class="container">
         <div class="header">
             <div class="logo">
-                <span>📷</span>
-                <span>ESP32-CAM</span>
+                <span class="logo-icon">🏭</span>
+                <div>
+                    <div class="logo-title">EdgeVision</div>
+                    <div class="logo-sub">Supervision de ligne de tri - vision IA embarquée (ESP32-CAM + FOMO)</div>
+                </div>
             </div>
-            
             <div class="user-menu">
-                <div class="user-info">
-                    <div class="user-avatar" id="userAvatar">U</div>
-                    <span id="username">User</span>
-                </div>
-                
-                <button class="logout-btn" onclick="logout()">
-                    🚪
-                </button>
+                <div class="user-avatar" id="userAvatar">U</div>
+                <span id="username">User</span>
+                <button class="icon-btn" onclick="logout()" title="Déconnexion">🚪 Quitter</button>
             </div>
         </div>
-        
+
         <div class="status-bar">
-            <div class="status" id="wsStatus">
-                <span class="dot offline"></span>
-                <span>WebSocket</span>
-            </div>
-            <div class="status" id="mqttStatus">
-                <span class="dot offline"></span>
-                <span>MQTT</span>
-            </div>
-            <div class="status" id="dbStatus">
-                <span class="dot offline"></span>
-                <span>Base</span>
-            </div>
-            <div class="status" id="uptime">
-                <span>🕐</span>
-                <span>00:00:00</span>
-            </div>
+            <div class="status" id="wsStatus"><span class="dot offline"></span><span>Temps réel</span></div>
+            <div class="status" id="mqttStatus"><span class="dot offline"></span><span>MQTT</span></div>
+            <div class="status" id="dbStatus"><span class="dot offline"></span><span>Base de données</span></div>
+            <div class="status" id="espStatus"><span class="dot offline"></span><span>ESP32-CAM</span></div>
+            <div class="status"><span>🕐</span><span id="clock">--:--:--</span></div>
         </div>
-        
-        <div class="main-grid">
-            <!-- Sidebar - Statistiques -->
-            <div class="sidebar">
-                <div class="stats-grid">
-                    <div class="stat-card">
-                        <div class="stat-label">Objets Détectés</div>
-                        <div class="stat-value" id="statDetected">0</div>
+
+        <div class="alarm-banner" id="alarmBanner" role="alert"></div>
+
+        <div class="grid">
+            <!-- Contrôle de la ligne -->
+            <div class="card span-4">
+                <h2>Ligne de production</h2>
+                <div class="line-state">
+                    <span class="line-name" id="lineName">-</span>
+                    <span class="badge" id="lineBadge">-</span>
+                </div>
+                <div class="line-meta" id="lineMeta">-</div>
+                <div class="btn-row">
+                    <button class="btn start" id="btnToggle" onclick="toggleLine()">-</button>
+                    <button class="btn ghost" onclick="newShift()">🔁 Nouveau poste</button>
+                    <button class="btn ghost" onclick="exportCsv('shift')">⬇ Export CSV (poste)</button>
+                    <button class="btn ghost" onclick="exportCsv('all')">⬇ Export historique</button>
+                </div>
+            </div>
+
+            <!-- KPI -->
+            <div class="span-8">
+                <div class="kpis">
+                    <div class="kpi">
+                        <div class="kpi-label">Produits triés (poste)</div>
+                        <div class="kpi-value" id="kpiTotal">0</div>
+                        <div class="kpi-sub" id="kpiTotalSub">-</div>
                     </div>
-                </div>
-                
-                <div class="actions">
-                    <button class="btn" onclick="refreshStats()">
-                        🔄 Actualiser
-                    </button>
-                    <button class="btn warning" onclick="clearHistory()">
-                        🗑️ Vider historique
-                    </button>
-                </div>
-                
-                <div style="margin-top: 20px;">
-                    <h3 style="margin-bottom: 12px; color: #d1d5db; font-size: 14px;">📊 Statistiques</h3>
-                    <div class="labels-grid" id="labelsContainer">
-                        <div style="text-align: center; padding: 15px; color: #9ca3af; font-size: 13px;">
-                            Chargement...
-                        </div>
+                    <div class="kpi">
+                        <div class="kpi-label">Cadence (5 dernières min)</div>
+                        <div class="kpi-value" id="kpiRate">0 <small>/min</small></div>
+                        <div class="kpi-sub" id="kpiRateSub">-</div>
+                    </div>
+                    <div class="kpi">
+                        <div class="kpi-label">Taux de rejet</div>
+                        <div class="kpi-value" id="kpiReject">0 %</div>
+                        <div class="kpi-sub" id="kpiRejectSub">-</div>
+                    </div>
+                    <div class="kpi">
+                        <div class="kpi-label">Confiance moyenne IA</div>
+                        <div class="kpi-value" id="kpiConf">-</div>
+                        <div class="kpi-sub" id="kpiConfSub">-</div>
                     </div>
                 </div>
             </div>
-            
-            <!-- Main Panel - Détections -->
-            <div class="main-panel">
-                <div class="detections-header">
-                    <h2>📡 Détections</h2>
-                    <div style="color: #9ca3af; font-size: 12px;">
-                        <span id="liveCount">0</span>
+
+            <!-- Cadence par minute -->
+            <div class="card span-8">
+                <h2>Cadence par minute <span class="hint">30 dernières minutes - produits comptés</span></h2>
+                <div class="chart-wrap" id="chartWrap">
+                    <svg id="chart" role="img" aria-label="Cadence par minute"></svg>
+                    <div class="tooltip" id="tooltip"></div>
+                </div>
+                <details class="table-view">
+                    <summary>Voir les données en tableau</summary>
+                    <table><thead><tr><th>Minute</th><th>Produits</th></tr></thead><tbody id="chartTable"></tbody></table>
+                </details>
+            </div>
+
+            <!-- Bacs de tri -->
+            <div class="card span-4">
+                <h2>Répartition par bac <span class="hint">poste en cours</span></h2>
+                <div id="bins"><div class="empty">Chargement...</div></div>
+                <div class="sort-rule" id="sortRule"></div>
+            </div>
+
+            <!-- Alarmes -->
+            <div class="card span-5">
+                <h2>Alarmes <span class="hint" id="alarmCount"></span></h2>
+                <div id="activeAlarms"><div class="empty">Chargement...</div></div>
+                <h3>Journal des événements</h3>
+                <div class="journal" id="journal"></div>
+            </div>
+
+            <!-- Équipement -->
+            <div class="card span-3">
+                <h2>Équipement de vision</h2>
+                <div class="device-head">
+                    <span class="device-icon">📷</span>
+                    <div>
+                        <div class="device-name" id="devName">ESP32-CAM</div>
+                        <div class="device-state" id="devState"><span class="dot"></span><span>Inconnu</span></div>
                     </div>
                 </div>
-                
-                <div class="detections-list" id="detectionsList">
-                    <div style="text-align: center; padding: 30px; color: #9ca3af; font-size: 13px;">
-                        En attente...
-                    </div>
-                </div>
+                <dl class="kv">
+                    <dt>Caméra</dt><dd id="devCamera">-</dd>
+                    <dt>Dernier signal</dt><dd id="devSeen">-</dd>
+                    <dt>Adresse IP</dt><dd id="devIp">-</dd>
+                    <dt>Signal WiFi</dt><dd id="devRssi">-</dd>
+                    <dt>Mémoire libre</dt><dd id="devHeap">-</dd>
+                    <dt>En service depuis</dt><dd id="devUptime">-</dd>
+                    <dt>Produits vus</dt><dd id="devItems">-</dd>
+                    <dt>Inférence moy.</dt><dd id="devInference">-</dd>
+                </dl>
+            </div>
+
+            <!-- Flux des produits -->
+            <div class="card span-4">
+                <h2>Produits en temps réel <span class="hint" id="feedCount"></span></h2>
+                <div class="feed" id="feed"><div class="empty">En attente de produits...</div></div>
+            </div>
+
+            <div class="card span-12 admin">
+                <span>Seuil de confiance, objectif de cadence et affectation des bacs : variables <code>CONFIDENCE_MIN</code>, <code>TARGET_PER_HOUR</code>, <code>SORT_MAP</code> du serveur.</span>
+                <button class="btn danger small" onclick="clearHistory()">🗑️ Vider tout l'historique</button>
             </div>
         </div>
     </div>
 
     <script>
-        // Configuration
+        // ---------- Configuration ----------
         const WS_PROTOCOL = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const WS_URL = `${WS_PROTOCOL}//${window.location.host}`;
         const API_URL = '/api';
-        
-        // Variables d'état
+        const SERIES = ['var(--series-1)', 'var(--series-2)', 'var(--series-3)'];
+        const SEVERITY = {
+            critical: { icon: '⛔', label: 'Critique', rank: 3 },
+            serious:  { icon: '🔶', label: 'Majeure', rank: 2 },
+            warning:  { icon: '⚠️', label: 'Avertissement', rank: 1 },
+            info:     { icon: 'ℹ️', label: 'Info', rank: 0 }
+        };
+
         let wsConnection = null;
-        let statsCache = { updated: 0 };
-        let liveDetections = [];
-        let connectionStartTime = Date.now();
-        let labelsStats = {};
-        let currentUser = null;
         let reconnectAttempts = 0;
-        let touchStartY = 0;
-        
-        // Vérifier l'authentification
+        let config = null;
+        let line = null;
+        let device = null;
+        let production = null;
+        let feed = [];
+        let lastInferenceMs = null;
+        const timers = {};
+
+        // ---------- Utilitaires ----------
+        const $ = id => document.getElementById(id);
+        function esc(v) {
+            return String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        }
+        function fmtTime(d) { return new Date(d).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
+        function fmtHM(d) { return new Date(d).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }); }
+        function fmtDuration(sec) {
+            if (sec == null) return '-';
+            sec = Math.floor(sec);
+            const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), s = sec % 60;
+            return h ? `${h} h ${m} min` : (m ? `${m} min ${s} s` : `${s} s`);
+        }
+        function fmtAgo(d) { return d ? `il y a ${fmtDuration((Date.now() - new Date(d).getTime()) / 1000)}` : '-'; }
+        function pct(x) { return `${(x * 100).toFixed(1).replace('.', ',')} %`; }
+        function debounce(key, fn, ms) { clearTimeout(timers[key]); timers[key] = setTimeout(fn, ms); }
+        function binColor(bin) {
+            if (!config || !bin) return 'var(--neutral)';
+            if (bin === config.rejectBin) return 'var(--neutral)';
+            const bins = [...new Set(Object.values(config.sortMap))];
+            const i = bins.indexOf(bin);
+            return i >= 0 && i < SERIES.length ? SERIES[i] : 'var(--neutral)';
+        }
+
+        // ---------- Authentification ----------
         function checkAuth() {
             const token = localStorage.getItem('token');
-            if (!token) {
-                window.location.href = '/login.html';
-                return false;
-            }
-            
+            if (!token) { window.location.href = '/login.html'; return false; }
             try {
                 const payload = JSON.parse(atob(token.split('.')[1]));
-                currentUser = {
-                    username: payload.username,
-                    role: payload.role
-                };
-                
-                document.getElementById('username').textContent = currentUser.username;
-                document.getElementById('userAvatar').textContent = currentUser.username.charAt(0).toUpperCase();
-                
+                $('username').textContent = payload.username;
+                $('userAvatar').textContent = payload.username.charAt(0).toUpperCase();
                 return true;
-            } catch (error) {
-                console.error('Token invalide:', error);
+            } catch (e) {
                 localStorage.removeItem('token');
                 window.location.href = '/login.html';
                 return false;
             }
         }
-        
-        // Déconnexion
         function logout() {
             if (confirm('Voulez-vous vraiment vous déconnecter ?')) {
                 localStorage.removeItem('token');
                 window.location.href = '/login.html';
             }
         }
-        
-        // Initialisation
-        document.addEventListener('DOMContentLoaded', () => {
-            console.log('🚀 Initialisation...');
-            
-            if (!checkAuth()) return;
-            
-            connectWebSocket();
-            loadStats();
-            loadLabelStats();
-            loadRecentDetections();
-            updateUptime();
-            
-            setInterval(updateUptime, 1000);
-            setInterval(loadStats, 5000);
-            setInterval(loadLabelStats, 10000);
-            setInterval(fetchServerStatus, 10000);
-            
-            // Pull to refresh pour iPhone
-            setupPullToRefresh();
-            
-            console.log('✅ Prêt');
-        });
-        
-        // Interceptor fetch pour le token
+
+        // Ajout automatique du token aux requêtes
         const originalFetch = window.fetch;
-        window.fetch = async function(url, options = {}) {
+        window.fetch = async function (url, options = {}) {
             const token = localStorage.getItem('token');
-            
-            if (token) {
-                options.headers = {
-                    ...options.headers,
-                    'Authorization': `Bearer ${token}`
-                };
-            }
-            
+            if (token) options.headers = { ...options.headers, 'Authorization': `Bearer ${token}` };
             const response = await originalFetch(url, options);
-            
-            if (response.status === 401) {
+            if (response.status === 401 || response.status === 403) {
                 localStorage.removeItem('token');
                 window.location.href = '/login.html';
-                return response;
             }
-            
             return response;
         };
-        
-        // Connexion WebSocket avec gestion améliorée
-        function connectWebSocket() {
-            try {
-                const token = localStorage.getItem('token');
-                wsConnection = new WebSocket(`${WS_URL}?token=${token}`);
-                
-                wsConnection.onopen = () => {
-                    console.log('✅ WebSocket connecté');
-                    updateStatus('wsStatus', 'online', 'WebSocket');
-                    reconnectAttempts = 0;
-                    fetchServerStatus();
-                };
-                
-                wsConnection.onmessage = (event) => {
-                    const data = JSON.parse(event.data);
-                    
-                    if (data.type === 'server_status') {
-                        updateServerStatus(data.status);
-                    }
-                    
-                    if (data.type === 'detection') {
-                        handleDetection(data.data);
-                    }
-                };
-                
-                wsConnection.onclose = () => {
-                    console.log('❌ WebSocket déconnecté');
-                    updateStatus('wsStatus', 'offline', 'WebSocket');
-                    updateStatus('mqttStatus', 'offline', 'MQTT');
-                    updateStatus('dbStatus', 'offline', 'Base');
-                    
-                    // Reconnexion exponentielle
-                    const delay = Math.min(1000 * Math.pow(2, reconnectAttempts), 30000);
-                    reconnectAttempts++;
-                    setTimeout(connectWebSocket, delay);
-                };
-                
-                wsConnection.onerror = (error) => {
-                    console.error('WebSocket erreur:', error);
-                };
-            } catch (error) {
-                console.error('Erreur WebSocket:', error);
-            }
+
+        // ---------- Initialisation ----------
+        document.addEventListener('DOMContentLoaded', async () => {
+            if (!checkAuth()) return;
+            tick();
+            setInterval(tick, 1000);
+            await loadConfig();
+            connectWebSocket();
+            loadProduction();
+            loadAlarms();
+            loadDevice();
+            loadFeed();
+            fetchServerStatus();
+            setInterval(loadProduction, 10000);
+            setInterval(loadAlarms, 30000);
+            setInterval(fetchServerStatus, 15000);
+            window.addEventListener('resize', () => debounce('resize', () => production && renderChart(production), 150));
+        });
+
+        function tick() {
+            $('clock').textContent = fmtTime(new Date());
+            if (device) renderDevice(device);
         }
-        
-        // Récupérer le statut du serveur
+
+        // ---------- WebSocket temps réel ----------
+        function connectWebSocket() {
+            const token = localStorage.getItem('token');
+            wsConnection = new WebSocket(`${WS_URL}?token=${encodeURIComponent(token)}`);
+
+            wsConnection.onopen = () => {
+                setStatus('wsStatus', true);
+                reconnectAttempts = 0;
+            };
+            wsConnection.onmessage = (event) => {
+                const msg = JSON.parse(event.data);
+                switch (msg.type) {
+                    case 'server_status': updateServerStatus(msg.status); break;
+                    case 'detection': onDetection(msg.data); break;
+                    case 'alarm': debounce('alarms', loadAlarms, 300); break;
+                    case 'device': device = msg.device; renderDevice(device); break;
+                    case 'line': line = msg.line; renderLine(); debounce('prod', loadProduction, 300); break;
+                }
+            };
+            wsConnection.onclose = () => {
+                setStatus('wsStatus', false);
+                setStatus('mqttStatus', false);
+                setStatus('dbStatus', false);
+                const delay = Math.min(1000 * Math.pow(2, reconnectAttempts++), 30000);
+                setTimeout(connectWebSocket, delay);
+            };
+        }
+
+        function setStatus(id, online) {
+            $(id).querySelector('.dot').className = 'dot ' + (online ? 'online' : 'offline');
+        }
+
         async function fetchServerStatus() {
             try {
-                const response = await fetch('/health');
-                const status = await response.json();
+                const status = await (await fetch('/health')).json();
                 updateServerStatus(status);
-            } catch (error) {
-                console.error('Erreur statut:', error);
-            }
+            } catch (e) { /* hors ligne */ }
         }
-        
-        // Mettre à jour l'affichage des statuts
         function updateServerStatus(status) {
-            if (status.mqtt === 'connected') {
-                updateStatus('mqttStatus', 'online', 'MQTT');
-            } else {
-                updateStatus('mqttStatus', 'offline', 'MQTT');
-            }
-            
-            if (status.mongodb) {
-                updateStatus('dbStatus', 'online', 'Base');
-            } else {
-                updateStatus('dbStatus', 'offline', 'Base');
-            }
+            setStatus('mqttStatus', status.mqtt === 'connected');
+            setStatus('dbStatus', !!status.mongodb);
         }
-        
-        // Gestion d'une détection
-        function handleDetection(detection) {
-            liveDetections.unshift(detection);
-            
-            if (liveDetections.length > 30) {
-                liveDetections = liveDetections.slice(0, 30);
-            }
-            
-            renderDetections();
-            updateStatsFromDetection(detection);
-            
-            if (detection.detected && detection.label) {
-                updateLabelStats(detection.label);
-            }
-            
-            // Vibration sur iPhone pour nouvelle détection
-            if (detection.detected && 'vibrate' in navigator) {
-                navigator.vibrate(100);
-            }
-        }
-        
-        // Rendu des détections
-        function renderDetections() {
-            const container = document.getElementById('detectionsList');
-            const liveCount = document.getElementById('liveCount');
-            
-            liveCount.textContent = liveDetections.filter(d => d.detected).length;
-            
-            if (liveDetections.length === 0) {
-                container.innerHTML = `
-                    <div style="text-align: center; padding: 30px; color: #9ca3af; font-size: 13px;">
-                        En attente...
-                    </div>
-                `;
-                return;
-            }
-            
-            container.innerHTML = liveDetections.map((det, index) => `
-                <div class="detection-item ${index === 0 ? 'new' : ''}">
-                    <div class="detection-header">
-                        <span class="detection-label">
-                            ${det.detected ? '🎯 ' + det.label : '⭕ Aucun objet'}
-                        </span>
-                        <span class="detection-time">
-                            ${formatTime(new Date(det.timestamp))}
-                        </span>
-                    </div>
-                    
-                    ${det.detected ? `
-                        <div class="detection-details">
-                            <div class="detail-item">
-                                <div class="detail-label">Position</div>
-                                <div class="detail-value">${det.x},${det.y}</div>
-                            </div>
-                            <div class="detail-item">
-                                <div class="detail-label">Confiance</div>
-                                <div class="detail-value">${(det.proba * 100).toFixed(1)}%</div>
-                            </div>
-                        </div>
-                    ` : ''}
-                </div>
-            `).join('');
-        }
-        
-        // Charger les statistiques
-        async function loadStats() {
+
+        // ---------- Chargement des données ----------
+        async function loadConfig() {
             try {
-                if (Date.now() - statsCache.updated < 2000 && statsCache.data) {
-                    updateStatsDisplay(statsCache.data);
-                    return;
+                config = await (await fetch(`${API_URL}/config`)).json();
+                const rules = Object.entries(config.sortMap).map(([label, bin]) => `<b>${esc(label)}</b> → ${esc(bin)}`).join(' · ');
+                $('sortRule').innerHTML = `Règle de tri : ${rules} · confiance &lt; ${Math.round(config.confidenceMin * 100)} % ou produit inconnu → ${esc(config.rejectBin)}`;
+            } catch (e) { console.error('Erreur config', e); }
+        }
+
+        async function loadProduction() {
+            try {
+                const res = await fetch(`${API_URL}/production`);
+                if (!res.ok) return;
+                production = await res.json();
+                line = production.line;
+                renderLine();
+                renderKpis(production);
+                renderChart(production);
+                renderBins(production);
+                if (production.avgInferenceMs) lastInferenceMs = production.avgInferenceMs;
+            } catch (e) { console.error('Erreur production', e); }
+        }
+
+        async function loadAlarms() {
+            try {
+                const res = await fetch(`${API_URL}/alarms?limit=40`);
+                if (!res.ok) return;
+                renderAlarms(await res.json());
+            } catch (e) { console.error('Erreur alarmes', e); }
+        }
+
+        async function loadDevice() {
+            try {
+                device = await (await fetch(`${API_URL}/device`)).json();
+                renderDevice(device);
+            } catch (e) { console.error('Erreur équipement', e); }
+        }
+
+        async function loadFeed() {
+            try {
+                const res = await fetch(`${API_URL}/detections?limit=20`);
+                if (!res.ok) return;
+                feed = await res.json();
+                renderFeed();
+            } catch (e) { console.error('Erreur flux', e); }
+        }
+
+        function onDetection(det) {
+            if (!det.detected) return;
+            feed.unshift(det);
+            feed = feed.slice(0, 40);
+            renderFeed();
+            debounce('prod', loadProduction, 600);
+        }
+
+        // ---------- Rendu : ligne ----------
+        function renderLine() {
+            if (!line) return;
+            $('lineName').textContent = line.name;
+            const badge = $('lineBadge');
+            badge.className = 'badge ' + (line.running ? 'running' : 'stopped');
+            badge.textContent = line.running ? '● EN MARCHE' : '⏸ ARRÊTÉE';
+            $('lineMeta').innerHTML = `Poste n°<b>${esc(line.shiftNo)}</b> ouvert le ${new Date(line.shiftStart).toLocaleString('fr-FR')}<br>` +
+                (line.running ? 'Les produits détectés sont comptés et triés.' : 'Ligne arrêtée : les détections ne sont pas comptées.');
+            const btn = $('btnToggle');
+            btn.className = 'btn ' + (line.running ? 'stop' : 'start');
+            btn.textContent = line.running ? '⏸ Arrêter la ligne' : '▶ Démarrer la ligne';
+        }
+
+        async function toggleLine() {
+            if (!line) return;
+            if (line.running && !confirm('Arrêter la ligne ? Les produits ne seront plus comptés.')) return;
+            const btn = $('btnToggle');
+            btn.disabled = true;
+            try {
+                const res = await fetch(`${API_URL}/line/${line.running ? 'stop' : 'start'}`, { method: 'POST' });
+                line = await res.json();
+                renderLine();
+                loadProduction();
+            } finally { btn.disabled = false; }
+        }
+
+        async function newShift() {
+            if (!confirm('Clôturer le poste en cours et ouvrir un nouveau poste ? Les compteurs repartent à zéro (l\'historique est conservé).')) return;
+            const res = await fetch(`${API_URL}/shift/new`, { method: 'POST' });
+            line = await res.json();
+            feed = [];
+            renderFeed();
+            loadProduction();
+        }
+
+        async function exportCsv(scope) {
+            try {
+                const res = await fetch(`${API_URL}/export.csv?scope=${scope}`);
+                if (!res.ok) throw new Error(res.status);
+                const blob = await res.blob();
+                const match = /filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '');
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(blob);
+                a.download = match ? match[1] : 'edgevision.csv';
+                a.click();
+                setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+            } catch (e) { alert('Erreur lors de l\'export CSV'); }
+        }
+
+        // ---------- Rendu : KPI ----------
+        function renderKpis(p) {
+            $('kpiTotal').textContent = p.total.toLocaleString('fr-FR');
+            $('kpiTotalSub').textContent = `${p.accepted.toLocaleString('fr-FR')} acceptés · ${p.rejected.toLocaleString('fr-FR')} rejetés`;
+
+            $('kpiRate').innerHTML = `${p.throughputPerMin.toFixed(1).replace('.', ',')} <small>/min</small>`;
+            if (p.performance == null) {
+                $('kpiRateSub').textContent = `Objectif ${Math.round(p.targetPerMin)}/min · ligne arrêtée`;
+            } else {
+                const ok = p.performance >= 0.85;
+                $('kpiRateSub').innerHTML = `Objectif ${Math.round(p.targetPerMin)}/min · <span class="${ok ? 'ok' : 'bad'}">${ok ? '✔' : '▼'} perf. ${Math.round(p.performance * 100)} %</span>`;
+            }
+
+            $('kpiReject').textContent = pct(p.rejectRate);
+            const max = config ? config.rejectRateMax : 0.2;
+            const okRej = p.rejectRate <= max;
+            $('kpiRejectSub').innerHTML = `<span class="${okRej ? 'ok' : 'bad'}">${okRej ? '✔ sous' : '▲ au-dessus du'} seuil de ${Math.round(max * 100)} %</span>`;
+
+            $('kpiConf').textContent = p.avgConfidence != null ? pct(p.avgConfidence) : '-';
+            $('kpiConfSub').textContent = p.avgInferenceMs != null ? `Inférence moyenne : ${Math.round(p.avgInferenceMs)} ms sur ESP32` : 'Aucun produit pour ce poste';
+        }
+
+        // ---------- Rendu : graphique de cadence ----------
+        function renderChart(p) {
+            const svg = $('chart');
+            const wrap = $('chartWrap');
+            const W = wrap.clientWidth, H = wrap.clientHeight;
+            const m = { l: 34, r: 10, t: 14, b: 24 };
+            const pw = W - m.l - m.r, ph = H - m.t - m.b;
+            const data = p.perMinute;
+            const target = p.targetPerMin;
+            const maxVal = Math.max(...data.map(d => d.count), target, 1);
+            const step = niceStep(maxVal / 4);
+            const yMax = Math.ceil((maxVal * 1.1) / step) * step;
+            const y = v => m.t + ph - (v / yMax) * ph;
+            const slot = pw / data.length;
+            const barW = Math.max(slot - 2, 1); // 2px d'espace entre les barres
+
+            let out = '';
+            // Grille et axe Y (discrets)
+            for (let v = 0; v <= yMax; v += step) {
+                out += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(v)}" y2="${y(v)}" stroke="#2f3a4d" stroke-width="1"/>`;
+                out += `<text x="${m.l - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="#9ca3af">${v}</text>`;
+            }
+            // Barres (extrémité arrondie de 4px, ancrées sur la ligne de base)
+            data.forEach((d, i) => {
+                if (!d.count) return;
+                const x = m.l + i * slot + 1, top = y(d.count), h = m.t + ph - top, r = Math.min(4, h, barW / 2);
+                out += `<path d="M${x},${m.t + ph} V${top + r} Q${x},${top} ${x + r},${top} H${x + barW - r} Q${x + barW},${top} ${x + barW},${top + r} V${m.t + ph} Z" fill="var(--series-1)"/>`;
+            });
+            // Ligne d'objectif
+            out += `<line x1="${m.l}" x2="${W - m.r}" y1="${y(target)}" y2="${y(target)}" stroke="#f3f4f6" stroke-width="1.5" stroke-dasharray="5 4" opacity="0.7"/>`;
+            out += `<text x="${W - m.r}" y="${y(target) - 5}" text-anchor="end" font-size="11" fill="#f3f4f6">Objectif ${Math.round(target)}/min</text>`;
+            // Axe X : une étiquette toutes les 5 minutes
+            data.forEach((d, i) => {
+                if (i % 5 === 0 || i === data.length - 1) {
+                    out += `<text x="${m.l + i * slot + slot / 2}" y="${H - 6}" text-anchor="middle" font-size="11" fill="#9ca3af">${fmtHM(d.t)}</text>`;
                 }
-                
-                const response = await fetch(`${API_URL}/stats`);
-                const data = await response.json();
-                
-                statsCache = {
-                    data: data,
-                    updated: Date.now()
-                };
-                
-                updateStatsDisplay(data);
-            } catch (error) {
-                console.error('Erreur stats:', error);
+            });
+            // Zones de survol (plus larges que les barres)
+            data.forEach((d, i) => {
+                out += `<rect class="hit" data-i="${i}" x="${m.l + i * slot}" y="${m.t}" width="${slot}" height="${ph}" fill="transparent"/>`;
+            });
+            svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+            svg.innerHTML = out;
+
+            const tip = $('tooltip');
+            svg.querySelectorAll('.hit').forEach(rect => {
+                rect.addEventListener('mouseenter', () => {
+                    const d = data[+rect.dataset.i];
+                    rect.setAttribute('fill', 'rgba(255,255,255,0.06)');
+                    tip.innerHTML = `<b>${fmtHM(d.t)}</b> - ${d.count} produit${d.count > 1 ? 's' : ''}`;
+                    tip.style.left = `${m.l + (+rect.dataset.i) * slot + slot / 2}px`;
+                    tip.style.top = `${Math.min(y(d.count), y(target)) - 6}px`;
+                    tip.style.display = 'block';
+                });
+                rect.addEventListener('mouseleave', () => {
+                    rect.setAttribute('fill', 'transparent');
+                    tip.style.display = 'none';
+                });
+            });
+
+            $('chartTable').innerHTML = data.slice().reverse().map(d => `<tr><td>${fmtHM(d.t)}</td><td>${d.count}</td></tr>`).join('');
+        }
+
+        function niceStep(raw) {
+            const pow = Math.pow(10, Math.floor(Math.log10(Math.max(raw, 1))));
+            const n = raw / pow;
+            return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * pow;
+        }
+
+        // ---------- Rendu : bacs ----------
+        function renderBins(p) {
+            const total = p.total || 0;
+            $('bins').innerHTML = p.bins.map((b, i) => {
+                const share = total ? b.count / total : 0;
+                const color = b.reject ? 'var(--neutral)' : SERIES[i % SERIES.length];
+                return `
+                    <div class="bin">
+                        <div class="bin-head">
+                            <span class="bin-name">${b.reject ? '⚠' : `<span class="swatch" style="background:${color}"></span>`} ${esc(b.name)}</span>
+                            <span class="bin-count"><b>${b.count.toLocaleString('fr-FR')}</b> · ${Math.round(share * 100)} %</span>
+                        </div>
+                        <div class="bin-track"><div class="bin-fill ${b.reject ? 'reject' : ''}" style="width:${share * 100}%;${b.reject ? '' : `background:${color}`}"></div></div>
+                    </div>`;
+            }).join('');
+        }
+
+        // ---------- Rendu : alarmes ----------
+        function renderAlarms({ active, history }) {
+            active.sort((a, b) => SEVERITY[b.severity].rank - SEVERITY[a.severity].rank || new Date(b.raisedAt) - new Date(a.raisedAt));
+            $('alarmCount').textContent = active.length ? `${active.length} active${active.length > 1 ? 's' : ''}` : '';
+
+            $('activeAlarms').innerHTML = active.length ? active.map(a => {
+                const s = SEVERITY[a.severity] || SEVERITY.info;
+                return `
+                    <div class="alarm ${esc(a.severity)}">
+                        <span>${s.icon}</span>
+                        <div class="alarm-body">
+                            <div class="alarm-sev">${s.label}</div>
+                            <div class="alarm-msg">${esc(a.message)}</div>
+                            <div class="alarm-time">Depuis ${fmtTime(a.raisedAt)}${a.acknowledged ? ` · acquittée par ${esc(a.ackBy || '')}` : ''}</div>
+                        </div>
+                        ${a.acknowledged ? '' : `<button class="btn ghost small" onclick="ackAlarm('${esc(a._id)}')">Acquitter</button>`}
+                    </div>`;
+            }).join('') : '<div class="no-alarm">✅ Aucune alarme active - fonctionnement normal</div>';
+
+            $('journal').innerHTML = history.length ? history.map(a => {
+                const s = SEVERITY[a.severity] || SEVERITY.info;
+                const ended = a.type !== 'EVENT' && !a.active;
+                return `<div class="journal-item"><span>${fmtHM(a.raisedAt)}</span><span>${s.icon}</span><span class="${ended ? 'ended' : 'msg'}">${esc(a.message)}${ended ? ` (terminée ${fmtHM(a.clearedAt)})` : ''}</span></div>`;
+            }).join('') : '<div class="empty">Aucun événement</div>';
+
+            // Bandeau : alarme la plus grave non acquittée
+            const banner = $('alarmBanner');
+            const top = active.find(a => !a.acknowledged);
+            if (top) {
+                const s = SEVERITY[top.severity];
+                banner.className = `alarm-banner show ${top.severity}`;
+                banner.innerHTML = `<span>${s.icon}</span><strong>${s.label} :</strong><span>${esc(top.message)}</span>`;
+            } else {
+                banner.className = 'alarm-banner';
             }
         }
-        
-        // Charger les statistiques par label
-        async function loadLabelStats() {
-            try {
-                const response = await fetch(`${API_URL}/labels`);
-                const data = await response.json();
-                
-                labelsStats = data.reduce((acc, item) => {
-                    acc[item._id] = item.count;
-                    return acc;
-                }, {});
-                
-                renderLabelStats();
-            } catch (error) {
-                console.error('Erreur labels:', error);
-            }
+
+        async function ackAlarm(id) {
+            await fetch(`${API_URL}/alarms/${encodeURIComponent(id)}/ack`, { method: 'POST' });
+            loadAlarms();
         }
-        
-        // Afficher les statistiques par label
-        function renderLabelStats() {
-            const container = document.getElementById('labelsContainer');
-            
-            if (Object.keys(labelsStats).length === 0) {
-                container.innerHTML = `
-                    <div style="text-align: center; padding: 15px; color: #9ca3af; font-size: 13px;">
-                        Aucun objet détecté
-                    </div>
-                `;
+
+        // ---------- Rendu : équipement ----------
+        function renderDevice(d) {
+            setStatus('espStatus', d.online);
+            $('devName').textContent = d.name || 'ESP32-CAM';
+            const state = !d.online ? 'Hors ligne' : (d.camera === false ? 'En ligne - caméra absente' : 'En ligne - vision active');
+            $('devState').innerHTML = `<span class="dot ${d.online ? 'online' : 'offline'}"></span><span>${state}</span>`;
+            $('devCamera').textContent = d.camera == null ? '-' : (d.camera ? '✔ OK' : '✖ Absente');
+            $('devSeen').textContent = d.lastSeen ? fmtAgo(d.lastSeen) : 'jamais';
+            $('devIp').textContent = d.ip || '-';
+            $('devRssi').textContent = d.rssi != null ? `${d.rssi} dBm (${d.rssi > -60 ? 'bon' : d.rssi > -70 ? 'moyen' : 'faible'})` : '-';
+            $('devHeap').textContent = d.freeHeap != null ? `${Math.round(d.freeHeap / 1024)} Ko` : '-';
+            $('devUptime').textContent = d.uptime != null ? fmtDuration(d.uptime) : '-';
+            $('devItems').textContent = d.items != null ? d.items.toLocaleString('fr-FR') : '-';
+            $('devInference').textContent = lastInferenceMs ? `${Math.round(lastInferenceMs)} ms` : '-';
+        }
+
+        // ---------- Rendu : flux produits ----------
+        function renderFeed() {
+            $('feedCount').textContent = feed.length ? `${feed.length} derniers` : '';
+            if (!feed.length) {
+                $('feed').innerHTML = '<div class="empty">En attente de produits...</div>';
                 return;
             }
-            
-            const sortedLabels = Object.entries(labelsStats)
-                .sort((a, b) => b[1] - a[1]);
-            
-            container.innerHTML = sortedLabels.map(([label, count]) => `
-                <div class="label-item">
-                    <div class="label-name">
-                        <span>🎯</span>
-                        <span>${label || 'Inconnu'}</span>
-                    </div>
-                    <div class="label-count">${count}</div>
-                </div>
-            `).join('');
+            $('feed').innerHTML = feed.map(d => {
+                const color = binColor(d.bin);
+                const tag = d.counted === false
+                    ? '<span class="tag off">non compté</span>'
+                    : d.decision === 'reject' ? '<span class="tag rej">✖ Rejet</span>' : '<span class="tag ok">✔ Trié</span>';
+                return `
+                    <div class="item" style="border-left-color:${color}">
+                        <span class="item-label">${esc(d.label)} ${tag}</span>
+                        <span class="item-time">${fmtTime(d.timestamp)}</span>
+                        <span class="item-bin">${esc(d.bin || '-')}${d.rejectReason ? ` - ${esc(d.rejectReason)}` : ''}</span>
+                        <span class="item-conf">${d.proba != null ? Math.round(d.proba * 100) + ' %' : ''}</span>
+                    </div>`;
+            }).join('');
         }
-        
-        // Mettre à jour l'affichage des stats
-        function updateStatsDisplay(data) {
-            document.getElementById('statDetected').textContent = data.detected;
-        }
-        
-        // Mise à jour des stats depuis une détection
-        function updateStatsFromDetection(detection) {
-            if (detection.detected) {
-                const detectedEl = document.getElementById('statDetected');
-                detectedEl.textContent = parseInt(detectedEl.textContent) + 1;
-            }
-        }
-        
-        // Mise à jour des stats par label
-        function updateLabelStats(label) {
-            if (!label) return;
-            
-            if (!labelsStats[label]) {
-                labelsStats[label] = 0;
-            }
-            labelsStats[label]++;
-            
-            renderLabelStats();
-        }
-        
-        // Charger les dernières détections
-        async function loadRecentDetections() {
-            try {
-                const response = await fetch(`${API_URL}/detections?limit=10`);
-                const detections = await response.json();
-                
-                liveDetections = detections;
-                renderDetections();
-            } catch (error) {
-                console.error('Erreur détections:', error);
-            }
-        }
-        
-        // Vider l'historique
+
+        // ---------- Administration ----------
         async function clearHistory() {
-            if (!confirm('Vider tout l\'historique ?')) return;
-            
+            if (!confirm('Supprimer TOUTES les détections enregistrées ? Cette action est irréversible.')) return;
             try {
-                const response = await fetch(`${API_URL}/clear`, { method: 'DELETE' });
-                const result = await response.json();
-                
+                const result = await (await fetch(`${API_URL}/clear`, { method: 'DELETE' })).json();
                 alert(`${result.deleted} détections supprimées`);
-                
-                liveDetections = [];
-                labelsStats = {};
-                renderDetections();
-                renderLabelStats();
-                loadStats();
-            } catch (error) {
-                console.error('Erreur suppression:', error);
+                feed = [];
+                renderFeed();
+                loadProduction();
+            } catch (e) {
                 alert('Erreur lors de la suppression');
             }
         }
-        
-        // Fonctions utilitaires
-        function updateStatus(elementId, status, text) {
-            const element = document.getElementById(elementId);
-            const dot = element.querySelector('.dot');
-            
-            dot.className = 'dot ' + status;
-            element.querySelector('span:last-child').textContent = text;
-        }
-        
-        function formatTime(date) {
-            return date.toLocaleTimeString('fr-FR', {
-                hour: '2-digit',
-                minute: '2-digit',
-                second: '2-digit'
-            });
-        }
-        
-        function updateUptime() {
-            const elapsed = Date.now() - connectionStartTime;
-            const hours = Math.floor(elapsed / 3600000);
-            const minutes = Math.floor((elapsed % 3600000) / 60000);
-            const seconds = Math.floor((elapsed % 60000) / 1000);
-            
-            document.getElementById('uptime').querySelector('span:last-child').textContent = 
-                `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
-        }
-        
-        function refreshStats() {
-            showRefreshIndicator();
-            statsCache.updated = 0;
-            loadStats();
-            loadLabelStats();
-            loadRecentDetections();
-            fetchServerStatus();
-        }
-        
-        // Pull to refresh pour iPhone
-        function setupPullToRefresh() {
-            const container = document.querySelector('.main-panel');
-            
-            container.addEventListener('touchstart', (e) => {
-                touchStartY = e.touches[0].clientY;
-            }, { passive: true });
-            
-            container.addEventListener('touchmove', (e) => {
-                const touchY = e.touches[0].clientY;
-                const touchDiff = touchY - touchStartY;
-                
-                if (container.scrollTop === 0 && touchDiff > 0) {
-                    if (touchDiff > 80) {
-                        showRefreshIndicator();
-                    }
-                }
-            }, { passive: true });
-            
-            container.addEventListener('touchend', () => {
-                const indicator = document.getElementById('refreshIndicator');
-                if (indicator.classList.contains('show')) {
-                    refreshStats();
-                    setTimeout(() => {
-                        indicator.classList.remove('show');
-                    }, 1000);
-                }
-            });
-        }
-        
-        function showRefreshIndicator() {
-            const indicator = document.getElementById('refreshIndicator');
-            indicator.classList.add('show');
-            setTimeout(() => {
-                indicator.classList.remove('show');
-            }, 1000);
-        }
-        
-        // Gestion des erreurs
-        window.onerror = function(msg, url, lineNo, columnNo, error) {
-            console.error('Erreur:', msg);
-            return false;
-        };
     </script>
 </body>
 </html>
