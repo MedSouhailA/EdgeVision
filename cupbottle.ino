@@ -1,4 +1,4 @@
-#include <EDGE_inferencing.h>
+#include <Beer_vs._cans_FOMO_inferencing.h>
 
 
 #include <eloquent_esp32cam.h>
@@ -15,15 +15,15 @@ using eloq::ei::fomo;
 const char* ssid = "iPhone";
 const char* password = "haboub23";
 
-// MQTT HiveMQ Cloud credentials
-const char* mqtt_server = "029c7e99bf2d4fbba3302015c8340195.s1.eu.hivemq.cloud";
+// MQTT - broker public HiveMQ (gratuit, sans compte)
+const char* mqtt_server = "broker.hivemq.com";
 const int mqtt_port = 8883;
-const char* mqtt_username = "haboub";
-const char* mqtt_password = "Haboub23";
 
-// MQTT Topics
-const char* topic_detection = "esp32cam/detection";
-const char* topic_status = "esp32cam/status";
+// MQTT Topics (doivent être identiques à ceux du fichier .ENV du serveur)
+const char* topic_detection = "edgevision-msa/esp32cam/detection";
+const char* topic_status = "edgevision-msa/esp32cam/status";
+
+bool cameraOk = false;
 
 WiFiClientSecure espClient;
 PubSubClient client(espClient);
@@ -61,7 +61,7 @@ void reconnect() {
         String clientId = "ESP32CAM_";
         clientId += String(random(0xffff), HEX);
         
-        if (client.connect(clientId.c_str(), mqtt_username, mqtt_password)) {
+        if (client.connect(clientId.c_str())) {
             Serial.println("connecté");
             
             // Publish status
@@ -94,14 +94,17 @@ void setup() {
     camera.resolution.yolo();
     camera.pixformat.rgb565();
 
-    // Initialize camera
-    while (!camera.begin().isOk()) {
-        Serial.println("Erreur Camera!");
-        Serial.println(camera.exception.toString());
-        delay(1000);
+    // Initialize camera (5 essais, puis on continue sans caméra)
+    for (int i = 0; i < 5 && !cameraOk; i++) {
+        cameraOk = camera.begin().isOk();
+        if (!cameraOk) {
+            Serial.println("Erreur Camera!");
+            Serial.println(camera.exception.toString());
+            delay(1000);
+        }
     }
 
-    Serial.println("Camera OK");
+    Serial.println(cameraOk ? "Camera OK" : "Pas de camera : mode statut seulement (WiFi + MQTT)");
 
     // Connect to WiFi
     setup_wifi();
@@ -128,13 +131,19 @@ void loop() {
         
         StaticJsonDocument<200> statusDoc;
         statusDoc["device"] = "ESP32-CAM";
-        statusDoc["status"] = "running";
+        statusDoc["status"] = cameraOk ? "running" : "no_camera";
         statusDoc["uptime"] = millis() / 1000;
         statusDoc["freeHeap"] = ESP.getFreeHeap();
         
         char statusBuffer[200];
         serializeJson(statusDoc, statusBuffer);
         client.publish(topic_status, statusBuffer);
+    }
+
+    // Sans caméra : on envoie seulement le statut
+    if (!cameraOk) {
+        delay(100);
+        return;
     }
 
     // Capture picture

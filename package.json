@@ -5,7 +5,9 @@
   "main": "server-opti.js",
   "scripts": {
     "start": "node server-opti.js",
-    "dev": "nodemon server-opti.js"
+    "dev": "nodemon server-opti.js",
+    "simulate": "node simulator.js",
+    "cert": "node generate-cert.js"
   },
   "dependencies": {
     "mqtt": "^4.3.7",
@@ -21,7 +23,7 @@
     "nodemon": "^2.0.22"
   },
   "engines": {
-    "node": "18.x"
+    "node": ">=18"
   },
   "keywords": [
     "esp32cam",

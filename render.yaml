@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: edgevision
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MONGODB_URI
+        sync: false            # à saisir dans Render (secret)
+      - key: MONGODB_DB_NAME
+        value: EdgeVision
+      - key: MQTT_BROKER
+        value: mqtts://broker.hivemq.com:8883
+      - key: MQTT_TOPIC_DETECTION
+        value: edgevision-msa/esp32cam/detection
+      - key: MQTT_TOPIC_STATUS
+        value: edgevision-msa/esp32cam/status
+      - key: JWT_SECRET
+        generateValue: true    # Render génère une clé aléatoire

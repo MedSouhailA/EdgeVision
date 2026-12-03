@@ -4,15 +4,19 @@ const { MongoClient } = require('mongodb');
 const express = require('express');
 const WebSocket = require('ws');
 const path = require('path');
+const fs = require('fs');
+const http = require('http');
+const https = require('https');
 const cors = require('cors');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 
 // Configuration
-require('dotenv').config();
+require('dotenv').config({ path: require('fs').existsSync(require('path').join(__dirname, '.env')) ? require('path').join(__dirname, '.env') : require('path').join(__dirname, '.ENV') });
 const PORT = process.env.PORT || 3000;
-const MQTT_BROKER = process.env.MQTT_BROKER;
+const MQTT_BROKER = process.env.MQTT_BROKER || 'mqtts://broker.hivemq.com:8883';
+const MQTT_TOPIC_DETECTION = process.env.MQTT_TOPIC_DETECTION || 'edgevision-msa/esp32cam/detection';
 const MONGODB_URI = process.env.MONGODB_URI;
 const DB_NAME = process.env.MONGODB_DB_NAME;
 const JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
@@ -31,6 +35,19 @@ let serverStats = {
 
 // Initialisation Express
 const app = express();
+app.set('trust proxy', true);
+
+// Forcer HTTPS (Render, Railway, etc. passent par un proxy qui ajoute x-forwarded-proto)
+app.use((req, res, next) => {
+    if (req.headers['x-forwarded-proto'] === 'http') {
+        return res.redirect(301, `https://${req.headers.host}${req.originalUrl}`);
+    }
+    if (req.secure) {
+        res.setHeader('Strict-Transport-Security', 'max-age=31536000');
+    }
+    next();
+});
+
 app.use(cors());
 app.use(express.json());
 app.use(express.static(__dirname));
@@ -167,16 +184,21 @@ function normalizeTimestamp(timestamp) {
 // Connexion MQTT avec gestion améliorée
 function connectMQTT() {
     try {
-        mqttClient = mqtt.connect(MQTT_BROKER, {
-            username: process.env.MQTT_USERNAME,
-            password: process.env.MQTT_PASSWORD,
+        const mqttOptions = {
+            clientId: 'edgevision-server-' + crypto.randomBytes(4).toString('hex'),
             reconnectPeriod: 5000,
             connectTimeout: 30000
-        });
+        };
+        // Identifiants seulement si fournis (le broker public n'en demande pas)
+        if (process.env.MQTT_USERNAME) {
+            mqttOptions.username = process.env.MQTT_USERNAME;
+            mqttOptions.password = process.env.MQTT_PASSWORD;
+        }
+        mqttClient = mqtt.connect(MQTT_BROKER, mqttOptions);
 
         mqttClient.on('connect', () => {
             console.log('✅ MQTT connecté');
-            mqttClient.subscribe('esp32cam/detection', (err) => {
+            mqttClient.subscribe(MQTT_TOPIC_DETECTION, (err) => {
                 if (err) {
                     console.error('❌ Erreur subscription MQTT:', err);
                 }
@@ -529,13 +551,26 @@ async function startServer() {
         connectMQTT();
         
         // Démarrer le serveur HTTP
-        const server = app.listen(PORT, '0.0.0.0', () => {
+        // HTTPS local si un certificat existe (npm run cert).
+        // Sur Render, le HTTPS est géré par la plateforme : on reste en HTTP derrière le proxy.
+        const keyPath = process.env.SSL_KEY || path.join(__dirname, 'certs', 'key.pem');
+        const certPath = process.env.SSL_CERT || path.join(__dirname, 'certs', 'cert.pem');
+        const useHttps = !process.env.RENDER && fs.existsSync(keyPath) && fs.existsSync(certPath);
+        const proto = useHttps ? 'https' : 'http';
+        const server = useHttps
+            ? https.createServer({ key: fs.readFileSync(keyPath), cert: fs.readFileSync(certPath) }, app)
+            : http.createServer(app);
+
+        server.listen(PORT, '0.0.0.0', () => {
             console.log('═══════════════════════════════════════════');
-            console.log(`🚀 Serveur démarré sur port ${PORT}`);
-            console.log(`🔐 Connexion: http://localhost:${PORT}`);
-            console.log(`📊 Dashboard: http://localhost:${PORT}/dashboard.html`);
+            console.log(`🚀 Serveur ${proto.toUpperCase()} démarré sur port ${PORT}`);
+            console.log(`🔐 Connexion: ${proto}://localhost:${PORT}`);
+            console.log(`📊 Dashboard: ${proto}://localhost:${PORT}/dashboard.html`);
             console.log(`🔑 Identifiants: admin / admin123`);
-            console.log(`💚 Health: http://localhost:${PORT}/health`);
+            console.log(`💚 Health: ${proto}://localhost:${PORT}/health`);
+            if (!useHttps && !process.env.RENDER) {
+                console.log('⚠️  Pas de certificat : lancez "npm run cert" pour activer HTTPS en local');
+            }
             console.log('═══════════════════════════════════════════');
         });
         
