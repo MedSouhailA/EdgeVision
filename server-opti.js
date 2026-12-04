@@ -256,13 +256,13 @@ function connectMQTT() {
                 
                 // Log minimal pour performance
                 if (data.detected) {
-                    console.log(`🎯 ${data.label || 'Objet'} ${Math.round((data.proba || 0) * 100)}% → ${data.bin}${data.counted ? '' : ' (ligne arrêtée, non compté)'}`);
+                    console.log(`🎯 ${data.product || data.label || 'Objet'} ${Math.round((data.proba || 0) * 100)}% → ${data.bin}${data.image ? ' 📷' : ''}${data.counted ? '' : ' (ligne arrêtée, non compté)'}`);
                 } else {
                     console.log(`⭕ Aucun objet à ${data.timestamp.toLocaleTimeString()}`);
                 }
             } catch (error) {
                 console.error('❌ Erreur traitement MQTT:', error.message);
-                console.error('Message reçu:', message.toString());
+                console.error('Message reçu:', message.toString().slice(0, 300)); // tronqué : peut contenir une photo
             }
         });
 

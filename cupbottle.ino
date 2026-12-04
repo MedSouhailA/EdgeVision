@@ -2,10 +2,10 @@
 // Modèle Edge Impulse FOMO "Beer vs. cans" : labels "beer" et "can"
 //
 // Fonctionnement industriel :
-//  - Analyse en continu (~5 images/s) au lieu d'une image toutes les 30 s
+//  - Analyse en continu (~1 image/s : l'inférence FOMO prend ~760 ms sur l'ESP32)
 //  - Comptage par passage : un produit est compté UNE fois quand il entre
-//    dans le champ de la caméra (confirmé sur 2 images), puis la caméra attend
-//    que le champ soit vide (3 images) avant de compter le suivant
+//    dans le champ (1 image à ≥80 % ou 2 images), avec la meilleure confiance vue,
+//    puis la caméra attend que le champ soit vide (3 images) avant le suivant
 //  - Heartbeat de statut toutes les 10 s (WiFi RSSI, mémoire, caméra, compteur)
 //  - "Last Will" MQTT : le broker annonce l'ESP32 hors ligne s'il est débranché
 //  - Sans caméra : continue en mode statut seulement (alarme côté serveur)
@@ -18,13 +18,15 @@
 #include <PubSubClient.h>
 #include <WiFiClientSecure.h>
 #include <ArduinoJson.h>
+#include "img_converters.h"            // frame2jpg : image caméra -> JPEG
+#include <base64.h>
 
 using eloq::camera;
 using eloq::ei::fomo;
 
 // WiFi credentials (à remplacer par votre réseau)
-const char* ssid = "iPhone";
-const char* password = "haboub23";
+const char* ssid = "VOTRE_WIFI";
+const char* password = "VOTRE_MOT_DE_PASSE";
 
 // MQTT - broker public HiveMQ (gratuit, sans compte)
 const char* mqtt_server = "broker.hivemq.com";
@@ -36,10 +38,16 @@ const char* topic_status = "edgevision-msa/esp32cam/status";
 const char* device_name = "ESP32-CAM Ligne 1";
 
 // Réglages du comptage
-const int CONFIRM_FRAMES = 2;          // images consécutives avec objet pour compter un produit
+// L'inférence prend ~760 ms sur l'ESP32 (≈ 1 image/s) : on compte vite et on garde la meilleure image.
+const int CONFIRM_FRAMES = 2;          // images avec objet pour compter un produit...
+const float FAST_CONFIRM_PROBA = 0.80; // ...ou 1 seule image si la confiance dépasse ce seuil
+const int MISS_TOLERANCE = 1;          // image(s) vide(s) tolérée(s) pendant la confirmation
 const int CLEAR_FRAMES = 3;            // images consécutives vides pour libérer le champ
-const unsigned long FRAME_DELAY_MS = 100;
+const unsigned long FRAME_DELAY_MS = 10;
 const unsigned long STATUS_INTERVAL_MS = 10000;
+const bool DEBUG_FRAMES = true;        // affiche chaque image analysée dans le Serial Monitor
+const bool SEND_PHOTO = true;          // joint une photo JPEG (96x96) de chaque produit au message MQTT
+const uint8_t PHOTO_QUALITY = 80;      // qualité JPEG (0-100)
 
 WiFiClientSecure espClient;
 PubSubClient client(espClient);
@@ -48,6 +56,8 @@ bool cameraOk = false;
 bool objectPresent = false;
 int seenFrames = 0;
 int emptyFrames = 0;
+int missFrames = 0;
+eloq::ei::bbox_t best("", 0, 0, 0, 0, 0); // meilleure détection du produit en cours
 unsigned long itemsCount = 0;
 unsigned long lastReconnectAttempt = 0;
 unsigned long lastStatusUpdate = 0;
@@ -113,28 +123,45 @@ void reconnect() {
     }
 }
 
+// Photo de l'image courante en JPEG encodé en base64 (chaîne vide si échec)
+String photoBase64() {
+    if (!SEND_PHOTO || !camera.hasFrame()) return "";
+    uint8_t* jpg = NULL;
+    size_t jpgLen = 0;
+    if (!frame2jpg(camera.frame, PHOTO_QUALITY, &jpg, &jpgLen)) {
+        Serial.println("Échec conversion JPEG");
+        return "";
+    }
+    String b64 = base64::encode(jpg, jpgLen);
+    free(jpg);
+    return b64;
+}
+
 void publishItem() {
-    StaticJsonDocument<400> doc;
+    String photo = photoBase64();
+    StaticJsonDocument<512> doc;
     doc["count"] = fomo.count();
     doc["time"] = fomo.benchmark.millis();
     doc["timestamp"] = millis();
     doc["detected"] = true;
-    doc["label"] = fomo.first.label;
-    doc["x"] = fomo.first.x;
-    doc["y"] = fomo.first.y;
-    doc["width"] = fomo.first.width;
-    doc["height"] = fomo.first.height;
-    doc["proba"] = fomo.first.proba;
+    doc["label"] = best.label;
+    doc["x"] = best.x;
+    doc["y"] = best.y;
+    doc["width"] = best.width;
+    doc["height"] = best.height;
+    doc["proba"] = best.proba;
     doc["item"] = itemsCount;
     char msgId[24];
     snprintf(msgId, sizeof(msgId), "%s-%lu", bootId, itemsCount);
     doc["msgId"] = msgId;
+    if (photo.length() > 0) doc["image"] = photo.c_str(); // pointeur, pas de copie
 
-    char jsonBuffer[400];
-    serializeJson(doc, jsonBuffer);
+    String payload;
+    serializeJson(doc, payload);
 
-    if (client.publish(topic_detection, jsonBuffer)) {
-        Serial.printf("Produit #%lu : %s (%.0f%%) publié\n", itemsCount, fomo.first.label.c_str(), fomo.first.proba * 100);
+    if (client.publish(topic_detection, (const uint8_t*)payload.c_str(), payload.length(), false)) {
+        Serial.printf("Produit #%lu : %s (%.0f%%) publié, photo %u octets\n",
+                      itemsCount, best.label.c_str(), best.proba * 100, (unsigned)photo.length());
     } else {
         Serial.println("Échec publication MQTT");
     }
@@ -169,7 +196,7 @@ void setup() {
 
     espClient.setInsecure(); // TLS sans vérification du certificat du broker
     client.setServer(mqtt_server, mqtt_port);
-    client.setBufferSize(512);
+    client.setBufferSize(16384); // assez grand pour un message avec photo
 
     Serial.println("Système prêt!");
     Serial.println("====================================");
@@ -192,29 +219,56 @@ void loop() {
         return;
     }
 
+    unsigned long frameStart = millis();
+
     if (!camera.capture().isOk()) {
         Serial.println("Capture échouée!");
         return;
     }
+    unsigned long captureMs = millis() - frameStart;
 
     if (!fomo.run().isOk()) {
         Serial.println("Erreur d'inférence!");
         return;
     }
 
-    // Comptage par passage (détection de front montant avec anti-rebond)
+    // DEBUG : ce que la caméra voit à chaque image (mettre DEBUG_FRAMES à false pour couper)
+    if (DEBUG_FRAMES) {
+        if (fomo.foundAnyObject()) {
+            Serial.printf("[img] capture=%lums inference=%dms -> %s %.0f%% (%d objet(s))\n",
+                          captureMs, (int)fomo.benchmark.millis(),
+                          fomo.first.label.c_str(), fomo.first.proba * 100, (int)fomo.count());
+        } else {
+            Serial.printf("[img] capture=%lums inference=%dms -> rien\n",
+                          captureMs, (int)fomo.benchmark.millis());
+        }
+    }
+
+    // Comptage par passage (front montant avec anti-rebond)
     if (fomo.foundAnyObject()) {
         emptyFrames = 0;
-        if (!objectPresent && ++seenFrames >= CONFIRM_FRAMES) {
-            objectPresent = true;
-            itemsCount++;
-            if (client.connected()) publishItem();
+        missFrames = 0;
+        if (!objectPresent) {
+            seenFrames++;
+            if (fomo.first.proba > best.proba) best = fomo.first; // on garde l'image la plus sûre
+            if (seenFrames >= CONFIRM_FRAMES || best.proba >= FAST_CONFIRM_PROBA) {
+                objectPresent = true;
+                itemsCount++;
+                if (client.connected()) publishItem();
+            }
         }
-    } else {
+    } else if (!objectPresent) {
+        // Une image vide isolée ne remet pas la confirmation à zéro
+        if (seenFrames > 0 && ++missFrames > MISS_TOLERANCE) {
+            seenFrames = 0;
+            missFrames = 0;
+            best = eloq::ei::bbox_t("", 0, 0, 0, 0, 0);
+        }
+    } else if (++emptyFrames >= CLEAR_FRAMES) {
+        objectPresent = false; // champ libre : prêt pour le produit suivant
         seenFrames = 0;
-        if (objectPresent && ++emptyFrames >= CLEAR_FRAMES) {
-            objectPresent = false; // champ libre : prêt pour le produit suivant
-        }
+        missFrames = 0;
+        best = eloq::ei::bbox_t("", 0, 0, 0, 0, 0);
     }
 
     delay(FRAME_DELAY_MS);

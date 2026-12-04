@@ -13,6 +13,8 @@ const CONFIG = {
     lineName: process.env.LINE_NAME || 'Ligne de tri 1',
     // label:bac, séparés par des virgules. Un label absent de la liste est rejeté.
     sortMap: parseSortMap(process.env.SORT_MAP || 'beer:Bac A - Verre,can:Bac B - Aluminium'),
+    // label du modèle:nom affiché (le modèle garde ses labels d'origine, l'opérateur voit des noms métier)
+    labelNames: parseSortMap(process.env.LABEL_NAMES || 'beer:Bouteille verre,can:Canette'),
     rejectBin: process.env.REJECT_BIN || 'Rejet - Contrôle manuel',
     confidenceMin: parseFloat(process.env.CONFIDENCE_MIN) || 0.7,
     targetPerHour: parseInt(process.env.TARGET_PER_HOUR) || 900,
@@ -108,7 +110,9 @@ function sanitizeDetection(raw) {
         height: num(raw.height, 0, 1000),
         proba: num(raw.proba, 0, 1),
         // Identifiant unique du message (évite les doublons si plusieurs serveurs écoutent le même topic)
-        msgId: typeof raw.msgId === 'string' && /^[\w-]{1,64}$/.test(raw.msgId) ? raw.msgId : undefined
+        msgId: typeof raw.msgId === 'string' && /^[\w-]{1,64}$/.test(raw.msgId) ? raw.msgId : undefined,
+        // Photo du produit : JPEG en base64 uniquement (commence par /9j/), taille bornée
+        image: typeof raw.image === 'string' && raw.image.length <= 40000 && /^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(raw.image) ? raw.image : undefined
     };
 }
 
@@ -120,6 +124,7 @@ function enrichDetection(data) {
     data.counted = Boolean(data.detected) && line.running;
 
     if (data.detected) {
+        data.product = CONFIG.labelNames[data.label] || data.label;
         const proba = Number(data.proba) || 0;
         const bin = CONFIG.sortMap[data.label];
         if (!bin) {
@@ -371,6 +376,7 @@ function registerRoutes(app, auth) {
         res.json({
             lineName: CONFIG.lineName,
             sortMap: CONFIG.sortMap,
+            labelNames: CONFIG.labelNames,
             rejectBin: CONFIG.rejectBin,
             confidenceMin: CONFIG.confidenceMin,
             targetPerHour: CONFIG.targetPerHour,
@@ -468,7 +474,7 @@ function registerRoutes(app, auth) {
             };
             const header = ['horodatage', 'ligne', 'poste', 'produit', 'confiance', 'decision', 'bac', 'motif_rejet', 'x', 'y', 'inference_ms', 'compte'];
             const lines = rows.map(d => [
-                new Date(d.timestamp).toISOString(), d.line, d.shiftNo, d.label,
+                new Date(d.timestamp).toISOString(), d.line, d.shiftNo, d.product || CONFIG.labelNames[d.label] || d.label,
                 d.proba !== undefined ? Number(d.proba).toFixed(3).replace('.', ',') : '',
                 d.decision === 'reject' ? 'rejet' : (d.decision === 'accepted' ? 'accepte' : ''),
                 d.bin, d.rejectReason, d.x, d.y, d.time, d.counted ? 'oui' : 'non'
