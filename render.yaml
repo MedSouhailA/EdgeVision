@@ -20,5 +20,11 @@ services:
         value: edgevision-msa/esp32cam/detection
       - key: MQTT_TOPIC_STATUS
         value: edgevision-msa/esp32cam/status
+      - key: MQTT_TOPIC_SNAPSHOT
+        value: edgevision-msa/esp32cam/snapshot
+      - key: ADMIN_PASSWORD
+        sync: false            # à saisir dans Render (secret) : mot de passe du compte admin
+      - key: VISITOR_PASSWORD
+        sync: false            # optionnel : mot de passe du compte "visiteur" (lecture seule)
       - key: JWT_SECRET
         generateValue: true    # Render génère une clé aléatoire

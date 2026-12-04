@@ -25,6 +25,7 @@ const MONGODB_URI = process.env.MONGODB_URI;
 const DB_NAME = process.env.MONGODB_DB_NAME;
 const JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
 const JWT_EXPIRES_IN = process.env.JWT_EXPIRES_IN || '24h';
+const VISITOR_USERNAME = process.env.VISITOR_USERNAME || 'visiteur';
 
 // Variables globales
 let db, mqttClient;
@@ -74,6 +75,12 @@ function authenticateToken(req, res, next) {
     });
 }
 
+// Actions de pilotage (marche/arrêt, poste, acquittement, suppression) : admin uniquement
+function requireAdmin(req, res, next) {
+    if (req.user && req.user.role === 'admin') return next();
+    return res.status(403).json({ error: "Compte en lecture seule : action réservée à l'administrateur" });
+}
+
 // Middleware d'authentification WebSocket
 function authenticateWebSocket(request) {
     const url = new URL(request.url, `http://${request.headers.host}`);
@@ -90,29 +97,34 @@ function authenticateWebSocket(request) {
     }
 }
 
-// Initialiser la base de données avec un utilisateur par défaut
+// Initialiser la base de données : comptes administrateur et visiteur
+// - ADMIN_PASSWORD (variable Render) : mot de passe de "admin" (sinon admin123 à la 1re création)
+// - VISITOR_PASSWORD : mot de passe du compte "visiteur" en lecture seule (défaut : visiteur)
+async function upsertUser(username, password, role, { onlyIfMissing = false } = {}) {
+    const users = db.collection('users');
+    const existing = await users.findOne({ username });
+    if (existing && onlyIfMissing) return;
+    if (existing && existing.role === role && await bcrypt.compare(password, existing.password)) return;
+    const hashed = await bcrypt.hash(password, 10);
+    await users.updateOne(
+        { username },
+        { $set: { password: hashed, role }, $setOnInsert: { createdAt: new Date(), lastLogin: null } },
+        { upsert: true }
+    );
+    console.log(`✅ Compte "${username}" (${role}) ${existing ? 'mis à jour' : 'créé'}`);
+}
+
 async function initializeDatabase() {
     try {
-        // Vérifier si la collection users existe
-        const collections = await db.listCollections().toArray();
-        const usersCollectionExists = collections.some(col => col.name === 'users');
-        
-        if (!usersCollectionExists) {
-            await db.createCollection('users');
-            await db.collection('users').createIndex({ username: 1 }, { unique: true });
-            
-            // Créer un utilisateur admin par défaut
-            const hashedPassword = await bcrypt.hash('admin123', 10);
-            await db.collection('users').insertOne({
-                username: 'admin',
-                password: hashedPassword,
-                role: 'admin',
-                createdAt: new Date(),
-                lastLogin: null
-            });
-            
-            console.log('✅ Utilisateur admin créé (admin / admin123)');
+        await db.collection('users').createIndex({ username: 1 }, { unique: true });
+
+        if (process.env.ADMIN_PASSWORD) {
+            await upsertUser('admin', process.env.ADMIN_PASSWORD, 'admin');
+        } else {
+            await upsertUser('admin', 'admin123', 'admin', { onlyIfMissing: true });
+            console.warn('⚠️  ADMIN_PASSWORD non défini : définissez-le pour changer le mot de passe admin');
         }
+        await upsertUser(VISITOR_USERNAME, process.env.VISITOR_PASSWORD || 'visiteur', 'viewer');
         
         serverStats.dbConnected = true;
     } catch (error) {
@@ -506,7 +518,7 @@ app.get('/api/detections', authenticateToken, async (req, res) => {
     }
 });
 
-app.delete('/api/clear', authenticateToken, async (req, res) => {
+app.delete('/api/clear', authenticateToken, requireAdmin, async (req, res) => {
     try {
         if (!db) {
             return res.status(503).json({ error: 'Base de données non disponible' });
@@ -529,7 +541,7 @@ app.delete('/api/clear', authenticateToken, async (req, res) => {
 });
 
 // Routes industrielles : production, ligne, postes, alarmes, ESP32, export CSV
-industry.registerRoutes(app, authenticateToken);
+industry.registerRoutes(app, authenticateToken, [authenticateToken, requireAdmin]);
 cloudVision.registerRoutes(app, authenticateToken);
 cloudVision.init(broadcastToClients); // chargement du modèle en arrière-plan
 
@@ -600,7 +612,7 @@ async function startServer() {
             console.log(`🚀 Serveur ${proto.toUpperCase()} démarré sur port ${PORT}`);
             console.log(`🔐 Connexion: ${proto}://localhost:${PORT}`);
             console.log(`📊 Dashboard: ${proto}://localhost:${PORT}/dashboard.html`);
-            console.log(`🔑 Identifiants: admin / admin123`);
+            console.log(`🔑 Comptes : admin (ADMIN_PASSWORD) · ${VISITOR_USERNAME} (lecture seule)`);
             console.log(`💚 Health: ${proto}://localhost:${PORT}/health`);
             if (!useHttps && !process.env.RENDER) {
                 console.log('⚠️  Pas de certificat : lancez "npm run cert" pour activer HTTPS en local');

@@ -371,7 +371,7 @@ function getLine() {
 }
 
 // ---------- Routes HTTP ----------
-function registerRoutes(app, auth) {
+function registerRoutes(app, auth, adminOnly = auth) {
     app.get('/api/config', auth, (req, res) => {
         res.json({
             lineName: CONFIG.lineName,
@@ -397,7 +397,7 @@ function registerRoutes(app, auth) {
 
     app.get('/api/device', auth, (req, res) => res.json(getDevice()));
 
-    app.post('/api/line/start', auth, async (req, res) => {
+    app.post('/api/line/start', adminOnly, async (req, res) => {
         if (!line.running) {
             line.running = true;
             line.lineStartedAt = new Date();
@@ -409,7 +409,7 @@ function registerRoutes(app, auth) {
         res.json(getLine());
     });
 
-    app.post('/api/line/stop', auth, async (req, res) => {
+    app.post('/api/line/stop', adminOnly, async (req, res) => {
         if (line.running) {
             line.running = false;
             await saveLine();
@@ -420,7 +420,7 @@ function registerRoutes(app, auth) {
         res.json(getLine());
     });
 
-    app.post('/api/shift/new', auth, async (req, res) => {
+    app.post('/api/shift/new', adminOnly, async (req, res) => {
         line.shiftNo += 1;
         line.shiftStart = new Date();
         line.lineStartedAt = new Date();
@@ -444,7 +444,7 @@ function registerRoutes(app, auth) {
         }
     });
 
-    app.post('/api/alarms/:id/ack', auth, async (req, res) => {
+    app.post('/api/alarms/:id/ack', adminOnly, async (req, res) => {
         try {
             const id = new ObjectId(req.params.id);
             const update = { acknowledged: true, ackBy: req.user.username, ackAt: new Date() };

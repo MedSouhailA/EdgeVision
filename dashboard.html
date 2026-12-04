@@ -227,6 +227,10 @@
         .cloud-obj .num { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
         .cloud-note { font-size: 12px; color: var(--text-secondary); margin-top: 12px; line-height: 1.5; }
 
+        /* ---------- Compte visiteur (lecture seule) ---------- */
+        body.readonly .admin-only { display: none !important; }
+        .readonly-badge { font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(255,255,255,0.08); color: var(--text-secondary); }
+
         .admin { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; font-size: 12px; color: var(--text-secondary); }
     </style>
 </head>
@@ -243,6 +247,7 @@
             <div class="user-menu">
                 <div class="user-avatar" id="userAvatar">U</div>
                 <span id="username">User</span>
+                <span class="readonly-badge" id="readonlyBadge" hidden>👁 Lecture seule</span>
                 <button class="icon-btn" onclick="logout()" title="Déconnexion">🚪 Quitter</button>
             </div>
         </div>
@@ -267,8 +272,8 @@
                 </div>
                 <div class="line-meta" id="lineMeta">-</div>
                 <div class="btn-row">
-                    <button class="btn start" id="btnToggle" onclick="toggleLine()">-</button>
-                    <button class="btn ghost" onclick="newShift()">🔁 Nouveau poste</button>
+                    <button class="btn start admin-only" id="btnToggle" onclick="toggleLine()">-</button>
+                    <button class="btn ghost admin-only" onclick="newShift()">🔁 Nouveau poste</button>
                     <button class="btn ghost" onclick="exportCsv('shift')">⬇ Export CSV (poste)</button>
                     <button class="btn ghost" onclick="exportCsv('all')">⬇ Export historique</button>
                 </div>
@@ -389,7 +394,7 @@
 
             <div class="card span-12 admin">
                 <span>Seuil de confiance, objectif de cadence et affectation des bacs : variables <code>CONFIDENCE_MIN</code>, <code>TARGET_PER_HOUR</code>, <code>SORT_MAP</code> du serveur.</span>
-                <button class="btn danger small" onclick="clearHistory()">🗑️ Vider tout l'historique</button>
+                <button class="btn danger small admin-only" onclick="clearHistory()">🗑️ Vider tout l'historique</button>
             </div>
         </div>
     </div>
@@ -449,6 +454,11 @@
                 const payload = JSON.parse(atob(token.split('.')[1]));
                 $('username').textContent = payload.username;
                 $('userAvatar').textContent = payload.username.charAt(0).toUpperCase();
+                // Compte visiteur : on masque les commandes (le serveur les refuse de toute façon)
+                if (payload.role !== 'admin') {
+                    document.body.classList.add('readonly');
+                    $('readonlyBadge').hidden = false;
+                }
                 return true;
             } catch (e) {
                 localStorage.removeItem('token');
@@ -774,7 +784,7 @@
                             <div class="alarm-msg">${esc(a.message)}</div>
                             <div class="alarm-time">Depuis ${fmtTime(a.raisedAt)}${a.acknowledged ? ` · acquittée par ${esc(a.ackBy || '')}` : ''}</div>
                         </div>
-                        ${a.acknowledged ? '' : `<button class="btn ghost small" onclick="ackAlarm('${esc(a._id)}')">Acquitter</button>`}
+                        ${a.acknowledged ? '' : `<button class="btn ghost small admin-only" onclick="ackAlarm('${esc(a._id)}')">Acquitter</button>`}
                     </div>`;
             }).join('') : '<div class="no-alarm">✅ Aucune alarme active - fonctionnement normal</div>';
 

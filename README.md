@@ -3,7 +3,11 @@
 A complete IoT surveillance system using ESP32-CAM with Edge Impulse FOMO (Faster Objects, More Objects) for real-time object detection, MQTT communication, MongoDB storage, and a web dashboard.
 
 ## 🚀 Live Demo 
-- **Web Dashboard**: [https://edgevision.onrender.com/login](https://edgevision.onrender.com/login)
+- **Web Dashboard**: [https://edgevision-il2x.onrender.com/login.html](https://edgevision-il2x.onrender.com/login.html)
+- **Visitor access (read-only)**: username `visiteur`, password `visiteur`. Visitors see everything live but cannot stop the line, start a shift, acknowledge alarms or delete history.
+- The free Render plan sleeps after 15 minutes without visitors: the first load can take about 50 seconds.
+
+<img src="docs/qr-edgevision.png" alt="QR code to the EdgeVision dashboard" width="180">
 
 ## 🎯 Features
 
@@ -122,7 +126,7 @@ Web Dashboard (HTML/CSS/JS)
 
 ## 🔐 Security Considerations
 
-1. **Change Default Credentials**: Update admin username/password
+1. **Change Default Credentials**: set `ADMIN_PASSWORD` (and optionally `VISITOR_PASSWORD`) in the server environment; the admin password is applied at each start
 2. **Secure Session Secret**: Use strong random string
 3. **HTTPS Only**: Deploy with SSL/TLS
 4. **MongoDB Security**: Use strong passwords, enable IP whitelist
@@ -132,7 +136,7 @@ Web Dashboard (HTML/CSS/JS)
 
 ## 👥 Authors
 
-- **Hbib316** - Initial work - [GitHub](https://github.com/Hbib316)
+- **MedSouhailA** - [GitHub](https://github.com/MedSouhailA)
 
 ## 🙏 Acknowledgments
 
