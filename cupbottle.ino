@@ -9,6 +9,7 @@
 //  - Heartbeat de statut toutes les 10 s (WiFi RSSI, mémoire, caméra, compteur)
 //  - "Last Will" MQTT : le broker annonce l'ESP32 hors ligne s'il est débranché
 //  - Sans caméra : continue en mode statut seulement (alarme côté serveur)
+//  - Photo de chaque produit + photo toutes les 4 s pour l'IA serveur (COCO-SSD, 80 objets)
 
 #include <Beer_vs._cans_FOMO_inferencing.h>
 
@@ -35,6 +36,7 @@ const int mqtt_port = 8883;
 // MQTT Topics (doivent être identiques à ceux du fichier .ENV du serveur)
 const char* topic_detection = "edgevision-msa/esp32cam/detection";
 const char* topic_status = "edgevision-msa/esp32cam/status";
+const char* topic_snapshot = "edgevision-msa/esp32cam/snapshot"; // photo périodique pour l'IA serveur
 const char* device_name = "ESP32-CAM Ligne 1";
 
 // Réglages du comptage
@@ -46,8 +48,9 @@ const int CLEAR_FRAMES = 3;            // images consécutives vides pour libér
 const unsigned long FRAME_DELAY_MS = 10;
 const unsigned long STATUS_INTERVAL_MS = 10000;
 const bool DEBUG_FRAMES = true;        // affiche chaque image analysée dans le Serial Monitor
-const bool SEND_PHOTO = true;          // joint une photo JPEG (96x96) de chaque produit au message MQTT
-const uint8_t PHOTO_QUALITY = 80;      // qualité JPEG (0-100)
+const bool SEND_PHOTO = true;          // joint une photo JPEG (240x240) de chaque produit au message MQTT
+const uint8_t PHOTO_QUALITY = 70;      // qualité JPEG (0-100) : 70 garde les messages sous ~30 Ko
+const unsigned long SNAPSHOT_INTERVAL_MS = 4000; // photo envoyée à l'IA serveur (0 = désactivé)
 
 WiFiClientSecure espClient;
 PubSubClient client(espClient);
@@ -61,6 +64,7 @@ eloq::ei::bbox_t best("", 0, 0, 0, 0, 0); // meilleure détection du produit en 
 unsigned long itemsCount = 0;
 unsigned long lastReconnectAttempt = 0;
 unsigned long lastStatusUpdate = 0;
+unsigned long lastSnapshot = 0;
 char bootId[9];                        // identifiant aléatoire de ce démarrage (anti-doublons)
 
 void setup_wifi() {
@@ -128,7 +132,12 @@ String photoBase64() {
     if (!SEND_PHOTO || !camera.hasFrame()) return "";
     uint8_t* jpg = NULL;
     size_t jpgLen = 0;
-    if (!frame2jpg(camera.frame, PHOTO_QUALITY, &jpg, &jpgLen)) {
+    // fomo.run() inverse les octets RGB565 de l'image sur place : on remet l'ordre
+    // de la caméra avant la conversion JPEG (sinon couleurs psychédéliques), puis on rétablit.
+    camera.swapBytes();
+    bool ok = frame2jpg(camera.frame, PHOTO_QUALITY, &jpg, &jpgLen);
+    camera.swapBytes();
+    if (!ok) {
         Serial.println("Échec conversion JPEG");
         return "";
     }
@@ -167,6 +176,24 @@ void publishItem() {
     }
 }
 
+// Photo périodique pour l'IA serveur (détection généraliste, section séparée du tableau de bord)
+void publishSnapshot() {
+    String photo = photoBase64();
+    if (photo.length() == 0) return;
+
+    StaticJsonDocument<192> doc;
+    doc["device"] = device_name;
+    doc["image"] = photo.c_str(); // pointeur, pas de copie
+
+    String payload;
+    serializeJson(doc, payload);
+    if (!client.publish(topic_snapshot, (const uint8_t*)payload.c_str(), payload.length(), false)) {
+        Serial.println("Échec envoi photo IA serveur");
+    } else if (DEBUG_FRAMES) {
+        Serial.printf("Photo IA serveur envoyée (%u octets)\n", (unsigned)payload.length());
+    }
+}
+
 void setup() {
     delay(3000);
     Serial.begin(115200);
@@ -177,7 +204,9 @@ void setup() {
     // Camera settings
     camera.pinout.aithinker();
     camera.brownout.disable();
-    camera.resolution.yolo();
+    // 240x240 : photos lisibles pour le tableau de bord et l'IA serveur.
+    // Le modèle FOMO embarqué réduit lui-même l'image à 96x96 avant l'inférence.
+    camera.resolution.square240();
     camera.pixformat.rgb565();
 
     // Initialize camera (5 essais, puis on continue sans caméra)
@@ -196,7 +225,7 @@ void setup() {
 
     espClient.setInsecure(); // TLS sans vérification du certificat du broker
     client.setServer(mqtt_server, mqtt_port);
-    client.setBufferSize(16384); // assez grand pour un message avec photo
+    client.setBufferSize(49152); // assez grand pour un message avec photo 240x240
 
     Serial.println("Système prêt!");
     Serial.println("====================================");
@@ -242,6 +271,12 @@ void loop() {
             Serial.printf("[img] capture=%lums inference=%dms -> rien\n",
                           captureMs, (int)fomo.benchmark.millis());
         }
+    }
+
+    // Photo périodique pour l'IA serveur
+    if (SNAPSHOT_INTERVAL_MS > 0 && client.connected() && millis() - lastSnapshot > SNAPSHOT_INTERVAL_MS) {
+        lastSnapshot = millis();
+        publishSnapshot();
     }
 
     // Comptage par passage (front montant avec anti-rebond)

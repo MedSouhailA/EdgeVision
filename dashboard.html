@@ -207,6 +207,26 @@
         .tag.off { background: rgba(255,255,255,0.08); color: var(--text-secondary); }
         .empty { text-align: center; padding: 24px; color: var(--text-secondary); font-size: 13px; }
 
+        /* ---------- IA serveur ---------- */
+        .cloud-grid { display: grid; grid-template-columns: minmax(220px, 360px) 1fr 1fr; gap: 20px; align-items: start; }
+        @media (max-width: 1100px) { .cloud-grid { grid-template-columns: 1fr; } }
+        .cloud-grid h3 { font-size: 12px; font-weight: 600; color: var(--text-secondary); margin: 0 0 8px; }
+        .cloud-grid h3 + * + h3 { margin-top: 16px; }
+        .cloud-view { position: relative; aspect-ratio: 1; background: #000; border-radius: 8px; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+        .cloud-view img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; }
+        .cloud-box { position: absolute; border: 2px solid #4ade80; border-radius: 3px; pointer-events: none; }
+        .cloud-box span {
+            position: absolute; left: -2px; top: -20px; background: #4ade80; color: #0b1120; font-size: 11px; font-weight: 700;
+            padding: 1px 5px; border-radius: 3px; white-space: nowrap;
+        }
+        .cloud-caption { font-size: 12px; color: var(--text-secondary); margin-top: 6px; }
+        .cloud-objects { display: flex; flex-direction: column; gap: 6px; }
+        .cloud-obj { display: grid; grid-template-columns: 1fr 48px; gap: 4px 8px; align-items: center; font-size: 13px; }
+        .cloud-bar { grid-column: span 2; height: 5px; background: var(--surface-2); border-radius: 3px; overflow: hidden; }
+        .cloud-bar i { display: block; height: 100%; background: #4ade80; }
+        .cloud-obj .num { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-secondary); }
+        .cloud-note { font-size: 12px; color: var(--text-secondary); margin-top: 12px; line-height: 1.5; }
+
         .admin { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; justify-content: space-between; font-size: 12px; color: var(--text-secondary); }
     </style>
 </head>
@@ -336,6 +356,37 @@
                 <div class="feed" id="feed"><div class="empty">En attente de produits...</div></div>
             </div>
 
+            <!-- IA serveur : détection généraliste (section séparée du tri) -->
+            <div class="card span-12">
+                <h2>☁️ IA serveur - détection d'objets généraliste <span class="hint" id="cloudHint">modèle pré-entraîné COCO-SSD · 80 objets courants</span></h2>
+                <div class="cloud-grid">
+                    <div>
+                        <div class="cloud-view" id="cloudView">
+                            <div class="empty" id="cloudEmpty">En attente d'une image de l'ESP32-CAM...</div>
+                        </div>
+                        <div class="cloud-caption" id="cloudCaption"></div>
+                    </div>
+                    <div>
+                        <h3>Objets détectés sur la dernière image</h3>
+                        <div id="cloudObjects" class="cloud-objects"><div class="empty">-</div></div>
+                        <h3>Objets vus depuis le démarrage</h3>
+                        <div id="cloudTally" class="cloud-objects"><div class="empty">-</div></div>
+                    </div>
+                    <div>
+                        <h3>Moteur d'analyse</h3>
+                        <dl class="kv">
+                            <dt>État</dt><dd id="cloudState">-</dd>
+                            <dt>Modèle</dt><dd id="cloudModel">-</dd>
+                            <dt>Seuil</dt><dd id="cloudMin">-</dd>
+                            <dt>Images analysées</dt><dd id="cloudCount">-</dd>
+                            <dt>Temps moyen</dt><dd id="cloudMs">-</dd>
+                            <dt>Images ignorées</dt><dd id="cloudSkipped">-</dd>
+                        </dl>
+                        <p class="cloud-note">Architecture hybride : le tri reste fait <b>sur l'ESP32</b> (IA embarquée, sans réseau). Cette section analyse en plus une photo envoyée toutes les quelques secondes, avec un modèle plus gros exécuté <b>sur le serveur</b>.</p>
+                    </div>
+                </div>
+            </div>
+
             <div class="card span-12 admin">
                 <span>Seuil de confiance, objectif de cadence et affectation des bacs : variables <code>CONFIDENCE_MIN</code>, <code>TARGET_PER_HOUR</code>, <code>SORT_MAP</code> du serveur.</span>
                 <button class="btn danger small" onclick="clearHistory()">🗑️ Vider tout l'historique</button>
@@ -436,6 +487,7 @@
             loadAlarms();
             loadDevice();
             loadFeed();
+            loadCloud();
             fetchServerStatus();
             setInterval(loadProduction, 10000);
             setInterval(loadAlarms, 30000);
@@ -446,6 +498,7 @@
         function tick() {
             $('clock').textContent = fmtTime(new Date());
             if (device) renderDevice(device);
+            renderCloudCaption();
         }
 
         // ---------- WebSocket temps réel ----------
@@ -465,6 +518,8 @@
                     case 'alarm': debounce('alarms', loadAlarms, 300); break;
                     case 'device': device = msg.device; renderDevice(device); break;
                     case 'line': line = msg.line; renderLine(); debounce('prod', loadProduction, 300); break;
+                    case 'cloud': cloudLatest = msg.data; cloudStatus = msg.status; renderCloud(); break;
+                    case 'cloud_status': cloudStatus = msg.status; renderCloud(); break;
                 }
             };
             wsConnection.onclose = () => {
@@ -788,6 +843,81 @@
             }).join('');
         }
 
+        // ---------- IA serveur (détection généraliste) ----------
+        let cloudLatest = null;
+        let cloudStatus = null;
+        let cloudImageShown = null;
+
+        async function loadCloud() {
+            try {
+                const res = await fetch(`${API_URL}/cloud`);
+                if (!res.ok) return;
+                const data = await res.json();
+                cloudLatest = data.latest;
+                cloudStatus = data;
+                renderCloud();
+            } catch (e) { console.error('Erreur IA serveur', e); }
+        }
+
+        function renderCloud() {
+            const s = cloudStatus;
+            if (s) {
+                const states = { ready: '🟢 Prête', loading: '⏳ Chargement du modèle...', error: '🔴 Erreur', disabled: '⚪ Désactivée' };
+                $('cloudState').textContent = (states[s.status] || s.status) + (s.error ? ` (${s.error})` : '');
+                $('cloudModel').textContent = s.model || '-';
+                $('cloudMin').textContent = s.minScore != null ? `${Math.round(s.minScore * 100)} %` : '-';
+                $('cloudCount').textContent = s.analyzed ?? '-';
+                $('cloudMs').textContent = s.avgMs != null ? `${s.avgMs} ms` : '-';
+                $('cloudSkipped').textContent = s.skipped ?? '-';
+                $('cloudTally').innerHTML = s.tally && s.tally.length
+                    ? s.tally.map(t => `<div class="cloud-obj"><span>${esc(t.name)}</span><span class="num">${esc(t.count)}×</span></div>`).join('')
+                    : '<div class="empty">Aucun objet pour l\'instant</div>';
+            }
+
+            const d = cloudLatest;
+            if (!d || !isJpegB64(d.image)) { renderCloudCaption(); return; }
+
+            // Image + cadres des objets (positions en % de l'image)
+            const view = $('cloudView');
+            if (cloudImageShown !== d.image) {
+                view.innerHTML = '';
+                const img = document.createElement('img');
+                img.alt = 'Dernière image analysée par l\'IA serveur';
+                img.src = `data:image/jpeg;base64,${d.image}`;
+                view.appendChild(img);
+                (d.objects || []).forEach(o => {
+                    const [x, y, w, h] = o.bbox;
+                    const box = document.createElement('div');
+                    box.className = 'cloud-box';
+                    box.style.left = `${(x / d.width) * 100}%`;
+                    box.style.top = `${(y / d.height) * 100}%`;
+                    box.style.width = `${(w / d.width) * 100}%`;
+                    box.style.height = `${(h / d.height) * 100}%`;
+                    const label = document.createElement('span');
+                    label.textContent = `${o.name} ${Math.round(o.score * 100)}%`;
+                    box.appendChild(label);
+                    view.appendChild(box);
+                });
+                cloudImageShown = d.image;
+            }
+
+            $('cloudObjects').innerHTML = d.objects && d.objects.length
+                ? d.objects.map(o => `
+                    <div class="cloud-obj">
+                        <span>${esc(o.name)}</span><span class="num">${Math.round(o.score * 100)} %</span>
+                        <div class="cloud-bar"><i style="width:${Math.round(o.score * 100)}%"></i></div>
+                    </div>`).join('')
+                : '<div class="empty">Aucun objet reconnu</div>';
+            renderCloudCaption();
+        }
+
+        function renderCloudCaption() {
+            const d = cloudLatest;
+            if (!d) return;
+            const ago = Math.max(0, Math.round((Date.now() - new Date(d.at)) / 1000));
+            $('cloudCaption').textContent = `Analysée il y a ${ago} s · ${d.ms} ms · ${d.width}×${d.height} px${d.device ? ' · ' + d.device : ''}`;
+        }
+
         // Nom métier d'un label du modèle (ex. "can" → "Canette")
         function productName(label) {
             return (config && config.labelNames && config.labelNames[label]) || label;
@@ -795,7 +925,7 @@
 
         // Photo du produit : n'accepte qu'un JPEG en base64 (rien d'autre n'entre dans le src)
         function isJpegB64(s) {
-            return typeof s === 'string' && s.length <= 40000 && /^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(s);
+            return typeof s === 'string' && s.length <= 60000 && /^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(s);
         }
 
         function openPhoto(i) {

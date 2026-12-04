@@ -12,6 +12,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const industry = require('./industry');
+const cloudVision = require('./cloud-vision');
 
 // Configuration
 require('dotenv').config({ path: require('fs').existsSync(require('path').join(__dirname, '.env')) ? require('path').join(__dirname, '.env') : require('path').join(__dirname, '.ENV') });
@@ -19,6 +20,7 @@ const PORT = process.env.PORT || 3000;
 const MQTT_BROKER = process.env.MQTT_BROKER || 'mqtts://broker.hivemq.com:8883';
 const MQTT_TOPIC_DETECTION = process.env.MQTT_TOPIC_DETECTION || 'edgevision-msa/esp32cam/detection';
 const MQTT_TOPIC_STATUS = process.env.MQTT_TOPIC_STATUS || 'edgevision-msa/esp32cam/status';
+const MQTT_TOPIC_SNAPSHOT = process.env.MQTT_TOPIC_SNAPSHOT || 'edgevision-msa/esp32cam/snapshot';
 const MONGODB_URI = process.env.MONGODB_URI;
 const DB_NAME = process.env.MONGODB_DB_NAME;
 const JWT_SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
@@ -201,7 +203,7 @@ function connectMQTT() {
 
         mqttClient.on('connect', () => {
             console.log('✅ MQTT connecté');
-            mqttClient.subscribe([MQTT_TOPIC_DETECTION, MQTT_TOPIC_STATUS], (err) => {
+            mqttClient.subscribe([MQTT_TOPIC_DETECTION, MQTT_TOPIC_STATUS, MQTT_TOPIC_SNAPSHOT], (err) => {
                 if (err) {
                     console.error('❌ Erreur subscription MQTT:', err);
                 }
@@ -217,6 +219,11 @@ function connectMQTT() {
             // Heartbeat / statut de l'ESP32-CAM
             if (topic === MQTT_TOPIC_STATUS) {
                 industry.onStatusMessage(message.toString());
+                return;
+            }
+            // Photo périodique analysée par l'IA serveur (section séparée du tableau de bord)
+            if (topic === MQTT_TOPIC_SNAPSHOT) {
+                cloudVision.onSnapshot(message.toString());
                 return;
             }
             try {
@@ -523,6 +530,8 @@ app.delete('/api/clear', authenticateToken, async (req, res) => {
 
 // Routes industrielles : production, ligne, postes, alarmes, ESP32, export CSV
 industry.registerRoutes(app, authenticateToken);
+cloudVision.registerRoutes(app, authenticateToken);
+cloudVision.init(broadcastToClients); // chargement du modèle en arrière-plan
 
 // Routes publiques pour les pages HTML
 app.get('/', (req, res) => {

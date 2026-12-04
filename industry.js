@@ -112,7 +112,7 @@ function sanitizeDetection(raw) {
         // Identifiant unique du message (évite les doublons si plusieurs serveurs écoutent le même topic)
         msgId: typeof raw.msgId === 'string' && /^[\w-]{1,64}$/.test(raw.msgId) ? raw.msgId : undefined,
         // Photo du produit : JPEG en base64 uniquement (commence par /9j/), taille bornée
-        image: typeof raw.image === 'string' && raw.image.length <= 40000 && /^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(raw.image) ? raw.image : undefined
+        image: typeof raw.image === 'string' && raw.image.length <= 60000 && /^\/9j\/[A-Za-z0-9+/]+={0,2}$/.test(raw.image) ? raw.image : undefined
     };
 }
 
